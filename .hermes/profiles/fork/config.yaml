@@ -311,7 +311,6 @@ plugins:
     - context-pressure-guard
     - decision-audit
     - deductive-verifier
-    - governance-hard-block
     - hindsight
     - jev-compaction
     - jev-turn-evaluator
@@ -352,9 +351,6 @@ plugins:
           system: 1.0
           tool_result: 0.55
           user: 0.72
-    governance-hard-block:
-      settings:
-        enabled: false
     tool-auth-gate:
       settings:
         escalate_tools: []

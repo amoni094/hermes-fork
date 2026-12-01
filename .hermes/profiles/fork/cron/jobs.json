@@ -195,19 +195,19 @@
       "script": "/var/home/rainbow/.hermes/profiles/fork/scripts/cron-sandboxed/pre-compact-annotate-0001.sh",
       "no_agent": true,
       "description": "Every 15m R-D compaction advisory",
-      "next_run_at": "2026-12-02T00:30:00+11:00",
+      "next_run_at": "2026-12-02T01:30:00+11:00",
       "env": {
         "HERMES_PROFILE": "fork",
         "HERMES_HOME": "/var/home/rainbow/.hermes"
       },
       "last_dispatch": {
-        "scheduled_at": "2026-12-02T00:00:00+11:00",
-        "dispatched_at": "2026-12-02T00:00:13.806743+11:00",
-        "lateness_seconds": 13.8,
+        "scheduled_at": "2026-12-02T01:00:00+11:00",
+        "dispatched_at": "2026-12-02T01:00:13.858690+11:00",
+        "lateness_seconds": 13.9,
         "kind": "on_time"
       },
       "fire_claim": null,
-      "last_run_at": "2026-12-02T00:01:00.452977+11:00",
+      "last_run_at": "2026-12-02T01:00:56.024537+11:00",
       "last_status": "ok",
       "failure_streak": 0,
       "last_delivery_error": null,
@@ -344,7 +344,7 @@
       "script": "/var/home/rainbow/.hermes/profiles/fork/scripts/cron-sandboxed/omni-skill-scan-0001.sh",
       "no_agent": true,
       "description": "Nightly skill scan and variance tracking",
-      "next_run_at": "2026-12-02T01:00:00+11:00",
+      "next_run_at": "2026-12-03T01:00:00+11:00",
       "env": {
         "HERMES_PROFILE": "fork",
         "HERMES_HOME": "/var/home/rainbow/.hermes",
@@ -354,13 +354,13 @@
       "enabled": true,
       "state": "scheduled",
       "last_dispatch": {
-        "scheduled_at": "2026-12-01T01:00:00+11:00",
-        "dispatched_at": "2026-12-01T01:00:50.900404+11:00",
-        "lateness_seconds": 50.9,
+        "scheduled_at": "2026-12-02T01:00:00+11:00",
+        "dispatched_at": "2026-12-02T01:00:13.858690+11:00",
+        "lateness_seconds": 13.9,
         "kind": "on_time"
       },
       "fire_claim": null,
-      "last_run_at": "2026-12-01T01:01:32.255064+11:00",
+      "last_run_at": "2026-12-02T01:00:54.635167+11:00",
       "last_status": "ok",
       "last_error": null,
       "failure_streak": 0,
@@ -693,15 +693,15 @@
       "schedule_display": "every 10m",
       "repeat": {
         "times": null,
-        "completed": 8442
+        "completed": 8449
       },
       "enabled": true,
       "state": "scheduled",
       "paused_at": null,
       "paused_reason": null,
       "created_at": "2026-06-26T11:06:08.602796+10:00",
-      "next_run_at": "2026-12-02T00:12:21.408956+11:00",
-      "last_run_at": "2026-12-02T00:02:21.408956+11:00",
+      "next_run_at": "2026-12-02T01:29:23.434728+11:00",
+      "last_run_at": "2026-12-02T01:19:23.434728+11:00",
       "last_status": "ok",
       "last_error": null,
       "last_delivery_error": null,
@@ -717,9 +717,9 @@
       "fire_claim": null,
       "failure_streak": 0,
       "last_dispatch": {
-        "scheduled_at": "2026-12-02T00:02:17.583238+11:00",
-        "dispatched_at": "2026-12-02T00:02:17.644898+11:00",
-        "lateness_seconds": 0.1,
+        "scheduled_at": "2026-12-02T01:18:20.243242+11:00",
+        "dispatched_at": "2026-12-02T01:19:13.841844+11:00",
+        "lateness_seconds": 53.6,
         "kind": "on_time"
       },
       "profile": "fork",
@@ -755,15 +755,15 @@
       "schedule_display": "every 720m",
       "repeat": {
         "times": null,
-        "completed": 203
+        "completed": 204
       },
       "enabled": true,
       "state": "scheduled",
       "paused_at": null,
       "paused_reason": null,
       "created_at": "2026-06-29T08:48:03.927634+10:00",
-      "next_run_at": "2026-12-02T01:16:58.569611+11:00",
-      "last_run_at": "2026-12-01T13:16:58.569611+11:00",
+      "next_run_at": "2026-12-02T13:17:28.578577+11:00",
+      "last_run_at": "2026-12-02T01:17:28.578577+11:00",
       "last_status": "ok",
       "last_error": null,
       "last_delivery_error": null,
@@ -776,10 +776,10 @@
       "fire_claim": null,
       "failure_streak": 0,
       "last_dispatch": {
-        "scheduled_at": "2026-12-01T12:52:01.582751+11:00",
-        "dispatched_at": "2026-12-01T13:12:31.940420+11:00",
-        "lateness_seconds": 1230.4,
-        "kind": "late"
+        "scheduled_at": "2026-12-02T01:16:58.569611+11:00",
+        "dispatched_at": "2026-12-02T01:17:13.841678+11:00",
+        "lateness_seconds": 15.3,
+        "kind": "on_time"
       },
       "profile": "fork",
       "timeout_seconds": 3600,
@@ -1006,15 +1006,15 @@
       "schedule_display": "every 220m",
       "repeat": {
         "times": null,
-        "completed": 373
+        "completed": 374
       },
       "enabled": true,
       "state": "scheduled",
       "paused_at": null,
       "paused_reason": null,
       "created_at": "2026-08-15T10:00:51.863995+10:00",
-      "next_run_at": "2026-12-02T00:17:20.147308+11:00",
-      "last_run_at": "2026-12-01T20:37:20.147308+11:00",
+      "next_run_at": "2026-12-02T03:58:20.988024+11:00",
+      "last_run_at": "2026-12-02T00:18:20.988024+11:00",
       "last_status": "ok",
       "last_error": null,
       "last_delivery_error": null,
@@ -1025,9 +1025,9 @@
       "fire_claim": null,
       "failure_streak": 0,
       "last_dispatch": {
-        "scheduled_at": "2026-12-01T20:36:25.166882+11:00",
-        "dispatched_at": "2026-12-01T20:37:13.843482+11:00",
-        "lateness_seconds": 48.7,
+        "scheduled_at": "2026-12-02T00:17:20.147308+11:00",
+        "dispatched_at": "2026-12-02T00:18:13.858706+11:00",
+        "lateness_seconds": 53.7,
         "kind": "on_time"
       },
       "profile": "fork",
@@ -1261,15 +1261,15 @@
       "schedule_display": "every 230m",
       "repeat": {
         "times": null,
-        "completed": 295
+        "completed": 296
       },
       "enabled": true,
       "state": "scheduled",
       "paused_at": null,
       "paused_reason": null,
       "created_at": "2026-09-06T13:30:29.886527+10:00",
-      "next_run_at": "2026-12-02T00:47:21.461150+11:00",
-      "last_run_at": "2026-12-01T20:57:21.461150+11:00",
+      "next_run_at": "2026-12-02T04:38:23.439733+11:00",
+      "last_run_at": "2026-12-02T00:48:23.439733+11:00",
       "last_status": "ok",
       "last_error": null,
       "last_delivery_error": null,
@@ -1280,9 +1280,9 @@
       "enabled_toolsets": null,
       "workdir": null,
       "last_dispatch": {
-        "scheduled_at": "2026-12-01T20:56:36.892399+11:00",
-        "dispatched_at": "2026-12-01T20:57:17.563245+11:00",
-        "lateness_seconds": 40.7,
+        "scheduled_at": "2026-12-02T00:47:21.461150+11:00",
+        "dispatched_at": "2026-12-02T00:48:13.844617+11:00",
+        "lateness_seconds": 52.4,
         "kind": "on_time"
       },
       "fire_claim": null,
@@ -1666,8 +1666,8 @@
       "no_agent": true,
       "enabled": true,
       "created_at": "2026-09-22T04:46:17Z",
-      "last_run_at": "2026-12-01T19:17:31.057100+11:00",
-      "next_run_at": "2026-12-02T01:17:31.057100+11:00",
+      "last_run_at": "2026-12-02T01:18:21.344062+11:00",
+      "next_run_at": "2026-12-02T07:18:21.344062+11:00",
       "last_status": "ok",
       "timeout_seconds": 3600,
       "startup_jitter_seconds": 29,
@@ -1677,9 +1677,9 @@
         "HERMES_HOME": "/var/home/rainbow/.hermes"
       },
       "last_dispatch": {
-        "scheduled_at": "2026-12-01T19:17:05.032424+11:00",
-        "dispatched_at": "2026-12-01T19:17:13.816809+11:00",
-        "lateness_seconds": 8.8,
+        "scheduled_at": "2026-12-02T01:17:31.057100+11:00",
+        "dispatched_at": "2026-12-02T01:18:13.842109+11:00",
+        "lateness_seconds": 42.8,
         "kind": "on_time"
       },
       "fire_claim": null,
@@ -1718,14 +1718,14 @@
       },
       "state": "scheduled",
       "created_at": "2026-09-22T15:29:09.530109+10:00",
-      "next_run_at": "2026-12-02T00:18:22.016962+11:00",
-      "last_run_at": "2026-12-02T00:03:22.016962+11:00",
+      "next_run_at": "2026-12-02T01:22:19.915098+11:00",
+      "last_run_at": "2026-12-02T01:07:19.915098+11:00",
       "last_status": "ok",
       "failure_streak": 0,
       "last_dispatch": {
-        "scheduled_at": "2026-12-02T00:02:23.024672+11:00",
-        "dispatched_at": "2026-12-02T00:03:15.765182+11:00",
-        "lateness_seconds": 52.7,
+        "scheduled_at": "2026-12-02T01:06:22.028584+11:00",
+        "dispatched_at": "2026-12-02T01:07:13.844076+11:00",
+        "lateness_seconds": 51.8,
         "kind": "on_time"
       },
       "fire_claim": null,
@@ -1754,15 +1754,15 @@
         "HERMES_PROFILE": "fork",
         "HERMES_HOME": "/var/home/rainbow/.hermes"
       },
-      "next_run_at": "2026-12-02T00:43:27.834013+11:00",
+      "next_run_at": "2026-12-02T01:44:25.228714+11:00",
       "last_dispatch": {
-        "scheduled_at": "2026-12-01T23:42:28.414791+11:00",
-        "dispatched_at": "2026-12-01T23:43:18.045989+11:00",
-        "lateness_seconds": 49.6,
+        "scheduled_at": "2026-12-02T00:43:27.834013+11:00",
+        "dispatched_at": "2026-12-02T00:44:13.847397+11:00",
+        "lateness_seconds": 46.0,
         "kind": "on_time"
       },
       "fire_claim": null,
-      "last_run_at": "2026-12-01T23:43:27.834013+11:00",
+      "last_run_at": "2026-12-02T00:44:25.228714+11:00",
       "last_status": "ok",
       "last_error": null,
       "failure_streak": 0,
@@ -1948,15 +1948,15 @@
         "HERMES_PROFILE": "fork"
       },
       "enabled": true,
-      "next_run_at": "2026-12-02T01:17:20.676347+11:00",
+      "next_run_at": "2026-12-02T07:18:20.871874+11:00",
       "last_dispatch": {
-        "scheduled_at": "2026-12-01T19:16:21.789264+11:00",
-        "dispatched_at": "2026-12-01T19:17:13.816809+11:00",
-        "lateness_seconds": 52.0,
+        "scheduled_at": "2026-12-02T01:17:20.676347+11:00",
+        "dispatched_at": "2026-12-02T01:18:13.842109+11:00",
+        "lateness_seconds": 53.2,
         "kind": "on_time"
       },
       "fire_claim": null,
-      "last_run_at": "2026-12-01T19:17:20.676347+11:00",
+      "last_run_at": "2026-12-02T01:18:20.871874+11:00",
       "last_status": "ok",
       "last_error": null,
       "failure_streak": 0,
@@ -1982,15 +1982,15 @@
         "HERMES_PROFILE": "fork"
       },
       "enabled": true,
-      "next_run_at": "2026-12-02T01:16:22.622348+11:00",
+      "next_run_at": "2026-12-02T13:17:20.260693+11:00",
       "last_dispatch": {
-        "scheduled_at": "2026-12-01T12:49:56.539895+11:00",
-        "dispatched_at": "2026-12-01T13:12:31.940420+11:00",
-        "lateness_seconds": 1355.4,
-        "kind": "late"
+        "scheduled_at": "2026-12-02T01:16:22.622348+11:00",
+        "dispatched_at": "2026-12-02T01:17:13.841678+11:00",
+        "lateness_seconds": 51.2,
+        "kind": "on_time"
       },
       "fire_claim": null,
-      "last_run_at": "2026-12-01T13:16:22.622348+11:00",
+      "last_run_at": "2026-12-02T01:17:20.260693+11:00",
       "last_status": "ok",
       "last_error": null,
       "failure_streak": 0,
@@ -2200,17 +2200,17 @@
         "HERMES_PROFILE": "fork",
         "HERMES_HOME": "/var/home/rainbow/.hermes"
       },
-      "next_run_at": "2026-12-02T00:43:31.660948+11:00",
-      "last_run_at": "2026-12-01T23:43:31.660948+11:00",
+      "next_run_at": "2026-12-02T01:44:26.390020+11:00",
+      "last_run_at": "2026-12-02T00:44:26.390020+11:00",
       "last_status": "ok",
       "last_error": null,
       "failure_streak": 0,
       "fire_claim": null,
       "last_delivery_error": null,
       "last_dispatch": {
-        "scheduled_at": "2026-12-01T23:42:31.857784+11:00",
-        "dispatched_at": "2026-12-01T23:43:18.045989+11:00",
-        "lateness_seconds": 46.2,
+        "scheduled_at": "2026-12-02T00:43:31.660948+11:00",
+        "dispatched_at": "2026-12-02T00:44:13.847397+11:00",
+        "lateness_seconds": 42.2,
         "kind": "on_time"
       },
       "last_failure": {
@@ -2242,17 +2242,17 @@
         "HERMES_PROFILE": "fork",
         "HERMES_HOME": "/var/home/rainbow/.hermes"
       },
-      "next_run_at": "2026-12-02T00:43:32.063082+11:00",
-      "last_run_at": "2026-12-01T23:43:32.063082+11:00",
+      "next_run_at": "2026-12-02T01:44:26.069837+11:00",
+      "last_run_at": "2026-12-02T00:44:26.069837+11:00",
       "last_status": "ok",
       "last_error": null,
       "failure_streak": 0,
       "fire_claim": null,
       "last_delivery_error": null,
       "last_dispatch": {
-        "scheduled_at": "2026-12-01T23:42:32.719501+11:00",
-        "dispatched_at": "2026-12-01T23:43:18.045989+11:00",
-        "lateness_seconds": 45.3,
+        "scheduled_at": "2026-12-02T00:43:32.063082+11:00",
+        "dispatched_at": "2026-12-02T00:44:13.847397+11:00",
+        "lateness_seconds": 41.8,
         "kind": "on_time"
       },
       "last_failure": {
@@ -2284,17 +2284,17 @@
         "HERMES_PROFILE": "fork",
         "HERMES_HOME": "/var/home/rainbow/.hermes"
       },
-      "next_run_at": "2026-12-02T00:43:27.388326+11:00",
-      "last_run_at": "2026-12-01T23:43:27.388326+11:00",
+      "next_run_at": "2026-12-02T01:44:21.930969+11:00",
+      "last_run_at": "2026-12-02T00:44:21.930969+11:00",
       "last_status": "ok",
       "last_error": null,
       "failure_streak": 0,
       "fire_claim": null,
       "last_delivery_error": null,
       "last_dispatch": {
-        "scheduled_at": "2026-12-01T23:42:27.530902+11:00",
-        "dispatched_at": "2026-12-01T23:43:18.045989+11:00",
-        "lateness_seconds": 50.5,
+        "scheduled_at": "2026-12-02T00:43:27.388326+11:00",
+        "dispatched_at": "2026-12-02T00:44:13.847397+11:00",
+        "lateness_seconds": 46.5,
         "kind": "on_time"
       },
       "last_failure": {
@@ -2322,17 +2322,17 @@
         "HERMES_PROFILE": "fork",
         "HERMES_HOME": "/var/home/rainbow/.hermes"
       },
-      "next_run_at": "2026-12-02T00:43:26.966247+11:00",
-      "last_run_at": "2026-12-01T23:43:26.966247+11:00",
+      "next_run_at": "2026-12-02T01:44:21.362965+11:00",
+      "last_run_at": "2026-12-02T00:44:21.362965+11:00",
       "last_status": "ok",
       "last_error": null,
       "failure_streak": 0,
       "fire_claim": null,
       "last_delivery_error": null,
       "last_dispatch": {
-        "scheduled_at": "2026-12-01T23:42:29.116583+11:00",
-        "dispatched_at": "2026-12-01T23:43:18.045989+11:00",
-        "lateness_seconds": 48.9,
+        "scheduled_at": "2026-12-02T00:43:26.966247+11:00",
+        "dispatched_at": "2026-12-02T00:44:13.847397+11:00",
+        "lateness_seconds": 46.9,
         "kind": "on_time"
       },
       "last_failure": {
@@ -2360,17 +2360,17 @@
         "HERMES_PROFILE": "fork",
         "HERMES_HOME": "/var/home/rainbow/.hermes"
       },
-      "next_run_at": "2026-12-02T00:19:21.900942+11:00",
-      "last_run_at": "2026-12-01T23:49:21.900942+11:00",
+      "next_run_at": "2026-12-02T01:52:21.116550+11:00",
+      "last_run_at": "2026-12-02T01:22:21.116550+11:00",
       "last_status": "ok",
       "last_error": null,
       "failure_streak": 0,
       "fire_claim": null,
       "last_delivery_error": null,
       "last_dispatch": {
-        "scheduled_at": "2026-12-01T23:48:26.379409+11:00",
-        "dispatched_at": "2026-12-01T23:49:13.843790+11:00",
-        "lateness_seconds": 47.5,
+        "scheduled_at": "2026-12-02T01:21:21.670313+11:00",
+        "dispatched_at": "2026-12-02T01:22:13.802744+11:00",
+        "lateness_seconds": 52.1,
         "kind": "on_time"
       },
       "last_failure": {
@@ -2393,20 +2393,20 @@
         "memory"
       ],
       "created": "2026-10-07T08:52:07Z",
-      "next_run_at": "2026-12-02T01:16:28.306926+11:00",
+      "next_run_at": "2026-12-02T13:17:19.363253+11:00",
       "last_dispatch": {
-        "scheduled_at": "2026-12-01T12:51:59.798799+11:00",
-        "dispatched_at": "2026-12-01T13:12:31.940420+11:00",
-        "lateness_seconds": 1232.1,
-        "kind": "late"
+        "scheduled_at": "2026-12-02T01:16:28.306926+11:00",
+        "dispatched_at": "2026-12-02T01:17:13.841678+11:00",
+        "lateness_seconds": 45.5,
+        "kind": "on_time"
       },
       "fire_claim": null,
-      "last_run_at": "2026-12-01T13:16:28.306926+11:00",
+      "last_run_at": "2026-12-02T01:17:19.363253+11:00",
       "last_status": "error",
       "last_error": "Script exited with code 1\nstdout:\nPASS extra unified-recall.py\nPASS extra working-memory.py\nPASS memory-doob-decompose.py hi6=ok\nPASS memory-voi-consolidation.py hi6=ok\nFAIL memory-eckart-young.py hi6=ok\nPASS memory-rough-signature.py hi6=ok\nPASS memory-mixing-ttl.py hi6=ok\nPASS memory-kalman-latent.py hi6=ok\nPASS memory-coupling-merge.py hi6=ok\nPASS memory-ransac-commit.py hi6=ok\nPASS memory-lens.py hi6=ok\nPASS memory-mcdiarmid-rrf.py hi6=ok\n{\"failed\": 1, \"n\": 10}",
-      "failure_streak": 4,
+      "failure_streak": 5,
       "last_failure": {
-        "at": "2026-12-01T13:16:28.306926+11:00",
+        "at": "2026-12-02T01:17:19.363253+11:00",
         "detail": "Script exited with code 1\nstdout:\nPASS extra unified-recall.py\nPASS extra working-memory.py\nPASS memory-doob-decompose.py hi6=ok\nPASS memory-voi-consolidation.py hi6=ok\nFAIL memory-eckart-young.py hi6=ok\nPASS memory-rough-signature.py hi6=ok\nPASS memory-mixing-ttl.py hi6=ok\nPASS memory-kalman-latent.py hi6=ok\nPASS memory-coupling-merge.py hi6=ok\nPASS memory-ransac-commit.py hi6=ok\nPASS memory-lens.py hi6=ok\nPASS memory-mcdiarmid-rrf.py hi6=ok\n{\"failed\": 1, \"n\": 10}"
       },
       "last_delivery_error": null,
@@ -2428,20 +2428,20 @@
       },
       "script": "/var/home/rainbow/.hermes/profiles/fork/scripts/cron-sandboxed/real-options-fanout-gate-0001.sh",
       "description": "Applies real-options theory to gate/defer subagent fan-out decisions. GAP-4 wiring fix.",
-      "next_run_at": "2026-12-02T00:19:22.188493+11:00",
+      "next_run_at": "2026-12-02T01:52:24.716854+11:00",
       "no_agent": true,
       "env": {
         "HERMES_HOME": "/var/home/rainbow/.hermes/profiles/fork",
         "HERMES_PROFILE": "fork"
       },
       "last_dispatch": {
-        "scheduled_at": "2026-12-01T23:48:21.525922+11:00",
-        "dispatched_at": "2026-12-01T23:49:13.843790+11:00",
-        "lateness_seconds": 52.3,
+        "scheduled_at": "2026-12-02T01:21:22.583490+11:00",
+        "dispatched_at": "2026-12-02T01:22:13.802744+11:00",
+        "lateness_seconds": 51.2,
         "kind": "on_time"
       },
       "fire_claim": null,
-      "last_run_at": "2026-12-01T23:49:22.188493+11:00",
+      "last_run_at": "2026-12-02T01:22:24.716854+11:00",
       "last_status": "ok",
       "last_error": null,
       "failure_streak": 0,
@@ -2515,14 +2515,14 @@
       "fire_claim": null,
       "timeout_seconds": 1800,
       "priority": 3,
-      "next_run_at": "2026-12-02T01:18:21.200742+11:00",
+      "next_run_at": "2026-12-02T05:19:20.242458+11:00",
       "last_dispatch": {
-        "scheduled_at": "2026-12-01T21:17:23.417086+11:00",
-        "dispatched_at": "2026-12-01T21:18:13.840255+11:00",
-        "lateness_seconds": 50.4,
+        "scheduled_at": "2026-12-02T01:18:21.200742+11:00",
+        "dispatched_at": "2026-12-02T01:19:13.841844+11:00",
+        "lateness_seconds": 52.6,
         "kind": "on_time"
       },
-      "last_run_at": "2026-12-01T21:18:21.200742+11:00",
+      "last_run_at": "2026-12-02T01:19:20.242458+11:00",
       "schedule_display": "every 60m",
       "skills": [],
       "skill": null,
@@ -2637,14 +2637,14 @@
       "fire_claim": null,
       "timeout_seconds": 1800,
       "priority": 3,
-      "next_run_at": "2026-12-02T01:19:20.574879+11:00",
+      "next_run_at": "2026-12-02T03:20:23.546053+11:00",
       "last_dispatch": {
-        "scheduled_at": "2026-12-01T23:18:21.531464+11:00",
-        "dispatched_at": "2026-12-01T23:19:13.809125+11:00",
-        "lateness_seconds": 52.3,
+        "scheduled_at": "2026-12-02T01:19:20.574879+11:00",
+        "dispatched_at": "2026-12-02T01:20:16.064696+11:00",
+        "lateness_seconds": 55.5,
         "kind": "on_time"
       },
-      "last_run_at": "2026-12-01T23:19:20.574879+11:00",
+      "last_run_at": "2026-12-02T01:20:23.546053+11:00",
       "last_failure": {
         "at": "2026-11-26T18:23:12.926950+11:00",
         "detail": "Restart-safe cron worker dispatch failed: cron external worker exited before ownership acknowledgement (exit 1); worker stderr: Failed to start transient scope unit: Transaction for hermes-worker-cron-loop-model-comparison-0001-exec-6db93805b3c349e9a5ec56f338ef7993.scope/start is destructive (shutdown.target has 'start' job queued, but 'stop' is included in transaction)."
@@ -2717,14 +2717,14 @@
       "fire_claim": null,
       "timeout_seconds": 1800,
       "priority": 3,
-      "next_run_at": "2026-12-02T01:19:24.244428+11:00",
+      "next_run_at": "2026-12-02T03:20:23.970528+11:00",
       "last_dispatch": {
-        "scheduled_at": "2026-12-01T23:18:23.835381+11:00",
-        "dispatched_at": "2026-12-01T23:19:13.809125+11:00",
-        "lateness_seconds": 50.0,
+        "scheduled_at": "2026-12-02T01:19:24.244428+11:00",
+        "dispatched_at": "2026-12-02T01:20:16.064696+11:00",
+        "lateness_seconds": 51.8,
         "kind": "on_time"
       },
-      "last_run_at": "2026-12-01T23:19:24.244428+11:00",
+      "last_run_at": "2026-12-02T01:20:23.970528+11:00",
       "last_failure": {
         "at": "2026-11-26T18:23:13.079358+11:00",
         "detail": "Restart-safe cron worker dispatch failed: cron external worker exited before ownership acknowledgement (exit 1); worker stderr: Failed to start transient scope unit: Transaction for hermes-worker-cron-nyquist-timescale-bridge-0001-exec-2545612871e14e2fadd82fcb81f4c749.scope/start is destructive (shutdown.target has 'start' job queued, but 'stop' is included in transaction)."
@@ -2758,14 +2758,14 @@
       "fire_claim": null,
       "timeout_seconds": 1800,
       "priority": 3,
-      "next_run_at": "2026-12-02T01:19:27.356793+11:00",
+      "next_run_at": "2026-12-02T03:20:26.694905+11:00",
       "last_dispatch": {
-        "scheduled_at": "2026-12-01T23:18:33.326406+11:00",
-        "dispatched_at": "2026-12-01T23:19:13.809125+11:00",
-        "lateness_seconds": 40.5,
+        "scheduled_at": "2026-12-02T01:19:27.356793+11:00",
+        "dispatched_at": "2026-12-02T01:20:16.064696+11:00",
+        "lateness_seconds": 48.7,
         "kind": "on_time"
       },
-      "last_run_at": "2026-12-01T23:19:27.356793+11:00",
+      "last_run_at": "2026-12-02T01:20:26.694905+11:00",
       "last_failure": {
         "at": "2026-11-26T18:23:13.216560+11:00",
         "detail": "Restart-safe cron worker dispatch failed: cron external worker exited before ownership acknowledgement (exit 1); worker stderr: Failed to start transient scope unit: Transaction for hermes-worker-cron-loop-cusum-changepoint-0001-exec-5c921eac198e45ccaaee3c0b1f588c7e.scope/start is destructive (app.slice has 'stop' job queued, but 'start' is included in transaction)."
@@ -2799,14 +2799,14 @@
       "fire_claim": null,
       "timeout_seconds": 1800,
       "priority": 3,
-      "next_run_at": "2026-12-02T00:19:36.495887+11:00",
+      "next_run_at": "2026-12-02T01:52:37.069428+11:00",
       "last_dispatch": {
-        "scheduled_at": "2026-12-01T23:48:37.401629+11:00",
-        "dispatched_at": "2026-12-01T23:49:13.843790+11:00",
-        "lateness_seconds": 36.4,
+        "scheduled_at": "2026-12-02T01:21:42.455585+11:00",
+        "dispatched_at": "2026-12-02T01:22:13.802744+11:00",
+        "lateness_seconds": 31.3,
         "kind": "on_time"
       },
-      "last_run_at": "2026-12-01T23:49:36.495887+11:00",
+      "last_run_at": "2026-12-02T01:22:37.069428+11:00",
       "last_failure": {
         "at": "2026-11-26T18:23:07.552431+11:00",
         "detail": "Restart-safe cron worker dispatch failed: cron external worker exited before ownership acknowledgement (exit 1); worker stderr: Failed to start transient scope unit: Transaction for hermes-worker-cron-wave21c-alarm-bridge-0001-exec-96f78b577f3c4362a1cd01074febe5c7.scope/start is destructive (systemd-exit.service has 'start' job queued, but 'stop' is included in transaction)."
@@ -2922,14 +2922,14 @@
       "fire_claim": null,
       "timeout_seconds": 1800,
       "priority": 3,
-      "next_run_at": "2026-12-02T01:20:23.623033+11:00",
+      "next_run_at": "2026-12-02T03:21:22.655844+11:00",
       "last_dispatch": {
-        "scheduled_at": "2026-12-01T23:19:20.715242+11:00",
-        "dispatched_at": "2026-12-01T23:20:16.259963+11:00",
-        "lateness_seconds": 55.5,
+        "scheduled_at": "2026-12-02T01:20:23.623033+11:00",
+        "dispatched_at": "2026-12-02T01:21:13.841906+11:00",
+        "lateness_seconds": 50.2,
         "kind": "on_time"
       },
-      "last_run_at": "2026-12-01T23:20:23.623033+11:00",
+      "last_run_at": "2026-12-02T01:21:22.655844+11:00",
       "last_failure": {
         "at": "2026-11-26T18:23:13.495531+11:00",
         "detail": "Restart-safe cron worker dispatch failed: cron external worker exited before ownership acknowledgement (exit 1); worker stderr: Failed to start transient scope unit: Transaction for hermes-worker-cron-pid-passivity-index-0001-exec-fd340f0f43844e0099f69aa7bb82270d.scope/start is destructive (app.slice has 'stop' job queued, but 'start' is included in transaction)."
@@ -2963,14 +2963,14 @@
       "fire_claim": null,
       "timeout_seconds": 1800,
       "priority": 3,
-      "next_run_at": "2026-12-02T01:20:25.582932+11:00",
+      "next_run_at": "2026-12-02T03:21:22.385572+11:00",
       "last_dispatch": {
-        "scheduled_at": "2026-12-01T23:19:21.288955+11:00",
-        "dispatched_at": "2026-12-01T23:20:16.259963+11:00",
-        "lateness_seconds": 55.0,
+        "scheduled_at": "2026-12-02T01:20:25.582932+11:00",
+        "dispatched_at": "2026-12-02T01:21:13.841906+11:00",
+        "lateness_seconds": 48.3,
         "kind": "on_time"
       },
-      "last_run_at": "2026-12-01T23:20:25.582932+11:00",
+      "last_run_at": "2026-12-02T01:21:22.385572+11:00",
       "last_failure": {
         "at": "2026-11-26T18:23:13.591561+11:00",
         "detail": "Restart-safe cron worker dispatch failed: cron external worker exited before ownership acknowledgement (exit 1); worker stderr: Failed to start transient scope unit: Transaction for hermes-worker-cron-pid-circle-criterion-0001-exec-20624795bfeb48deb74b419e510f3d7d.scope/start is destructive (exit.target has 'start' job queued, but 'stop' is included in transaction)."
@@ -3045,14 +3045,14 @@
       "fire_claim": null,
       "timeout_seconds": 1800,
       "priority": 3,
-      "next_run_at": "2026-12-02T01:20:25.186225+11:00",
+      "next_run_at": "2026-12-02T03:21:21.357486+11:00",
       "last_dispatch": {
-        "scheduled_at": "2026-12-01T23:19:30.827013+11:00",
-        "dispatched_at": "2026-12-01T23:20:16.259963+11:00",
-        "lateness_seconds": 45.4,
+        "scheduled_at": "2026-12-02T01:20:25.186225+11:00",
+        "dispatched_at": "2026-12-02T01:21:13.841906+11:00",
+        "lateness_seconds": 48.7,
         "kind": "on_time"
       },
-      "last_run_at": "2026-12-01T23:20:25.186225+11:00",
+      "last_run_at": "2026-12-02T01:21:21.357486+11:00",
       "last_failure": {
         "at": "2026-11-26T18:23:13.725031+11:00",
         "detail": "Restart-safe cron worker dispatch failed: cron external worker exited before ownership acknowledgement (exit 1); worker stderr: Failed to start transient scope unit: Transaction for hermes-worker-cron-loop-rollout-horizon-0001-exec-f548494d46c246ca8f824ce17e824b86.scope/start is destructive (systemd-exit.service has 'start' job queued, but 'stop' is included in transaction)."
@@ -3127,14 +3127,14 @@
       "fire_claim": null,
       "timeout_seconds": 1800,
       "priority": 3,
-      "next_run_at": "2026-12-02T01:20:30.394494+11:00",
+      "next_run_at": "2026-12-02T03:21:27.579613+11:00",
       "last_dispatch": {
-        "scheduled_at": "2026-12-01T23:19:31.554282+11:00",
-        "dispatched_at": "2026-12-01T23:20:16.259963+11:00",
-        "lateness_seconds": 44.7,
+        "scheduled_at": "2026-12-02T01:20:30.394494+11:00",
+        "dispatched_at": "2026-12-02T01:21:13.841906+11:00",
+        "lateness_seconds": 43.4,
         "kind": "on_time"
       },
-      "last_run_at": "2026-12-01T23:20:30.394494+11:00",
+      "last_run_at": "2026-12-02T01:21:27.579613+11:00",
       "last_failure": {
         "at": "2026-11-26T18:23:14.037327+11:00",
         "detail": "Restart-safe cron worker dispatch failed: cron external worker exited before ownership acknowledgement (exit 1); worker stderr: Failed to start transient scope unit: Transaction for hermes-worker-cron-soares-halt-liveness-0001-exec-bd888e6b6b8e4691926853fe6366ec0d.scope/start is destructive (shutdown.target has 'start' job queued, but 'stop' is included in transaction)."
@@ -3168,14 +3168,14 @@
       "fire_claim": null,
       "timeout_seconds": 1800,
       "priority": 3,
-      "next_run_at": "2026-12-02T01:20:37.783016+11:00",
+      "next_run_at": "2026-12-02T03:21:34.413853+11:00",
       "last_dispatch": {
-        "scheduled_at": "2026-12-01T23:19:32.124671+11:00",
-        "dispatched_at": "2026-12-01T23:20:16.259963+11:00",
-        "lateness_seconds": 44.1,
+        "scheduled_at": "2026-12-02T01:20:37.783016+11:00",
+        "dispatched_at": "2026-12-02T01:21:13.841906+11:00",
+        "lateness_seconds": 36.1,
         "kind": "on_time"
       },
-      "last_run_at": "2026-12-01T23:20:37.783016+11:00",
+      "last_run_at": "2026-12-02T01:21:34.413853+11:00",
       "last_failure": {
         "at": "2026-11-26T18:23:14.217413+11:00",
         "detail": "Restart-safe cron worker dispatch failed: cron external worker exited before ownership acknowledgement (exit 1); worker stderr: Failed to start transient scope unit: Transaction for hermes-worker-cron-cusum-gain-freeze-0001-exec-ad4e737d62ed4613944cdc5ed80462f5.scope/start is destructive (systemd-exit.service has 'start' job queued, but 'stop' is included in transaction)."
@@ -3250,14 +3250,14 @@
       "fire_claim": null,
       "timeout_seconds": 1800,
       "priority": 3,
-      "next_run_at": "2026-12-02T00:19:38.338318+11:00",
+      "next_run_at": "2026-12-02T01:52:38.449498+11:00",
       "last_dispatch": {
-        "scheduled_at": "2026-12-01T23:48:38.149741+11:00",
-        "dispatched_at": "2026-12-01T23:49:13.843790+11:00",
-        "lateness_seconds": 35.7,
+        "scheduled_at": "2026-12-02T01:21:50.630626+11:00",
+        "dispatched_at": "2026-12-02T01:22:13.802744+11:00",
+        "lateness_seconds": 23.2,
         "kind": "on_time"
       },
-      "last_run_at": "2026-12-01T23:49:38.338318+11:00",
+      "last_run_at": "2026-12-02T01:22:38.449498+11:00",
       "last_failure": {
         "at": "2026-11-26T18:23:07.667313+11:00",
         "detail": "Restart-safe cron worker dispatch failed: cron external worker exited before ownership acknowledgement (exit 1); worker stderr: Failed to start transient scope unit: Transaction for hermes-worker-cron-iss-justification-gate-0001-exec-7e3321745349456ba1135246108b4ca3.scope/start is destructive (app.slice has 'stop' job queued, but 'start' is included in transaction)."
@@ -3916,15 +3916,15 @@
         "HERMES_PROFILE": "fork"
       },
       "timeout_seconds": 120,
-      "next_run_at": "2026-12-02T00:30:00+11:00",
+      "next_run_at": "2026-12-02T01:30:00+11:00",
       "last_dispatch": {
-        "scheduled_at": "2026-12-02T00:00:00+11:00",
-        "dispatched_at": "2026-12-02T00:00:13.806743+11:00",
-        "lateness_seconds": 13.8,
+        "scheduled_at": "2026-12-02T01:00:00+11:00",
+        "dispatched_at": "2026-12-02T01:00:13.858690+11:00",
+        "lateness_seconds": 13.9,
         "kind": "on_time"
       },
       "fire_claim": null,
-      "last_run_at": "2026-12-02T00:00:22.630208+11:00",
+      "last_run_at": "2026-12-02T01:00:26.754590+11:00",
       "last_status": "ok",
       "last_error": null,
       "failure_streak": 0,
@@ -4015,15 +4015,15 @@
         "HERMES_PROFILE": "fork"
       },
       "timeout_seconds": 120,
-      "next_run_at": "2026-12-02T01:00:00+11:00",
+      "next_run_at": "2026-12-02T02:00:00+11:00",
       "last_dispatch": {
-        "scheduled_at": "2026-12-02T00:00:00+11:00",
-        "dispatched_at": "2026-12-02T00:00:13.806743+11:00",
-        "lateness_seconds": 13.8,
+        "scheduled_at": "2026-12-02T01:00:00+11:00",
+        "dispatched_at": "2026-12-02T01:00:13.858690+11:00",
+        "lateness_seconds": 13.9,
         "kind": "on_time"
       },
       "fire_claim": null,
-      "last_run_at": "2026-12-02T00:00:21.792074+11:00",
+      "last_run_at": "2026-12-02T01:00:29.163148+11:00",
       "last_status": "ok",
       "last_error": null,
       "failure_streak": 0,
@@ -4114,15 +4114,15 @@
         "HERMES_PROFILE": "fork"
       },
       "timeout_seconds": 120,
-      "next_run_at": "2026-12-02T01:00:00+11:00",
+      "next_run_at": "2026-12-02T02:00:00+11:00",
       "last_dispatch": {
-        "scheduled_at": "2026-12-02T00:00:00+11:00",
-        "dispatched_at": "2026-12-02T00:00:13.806743+11:00",
-        "lateness_seconds": 13.8,
+        "scheduled_at": "2026-12-02T01:00:00+11:00",
+        "dispatched_at": "2026-12-02T01:00:13.858690+11:00",
+        "lateness_seconds": 13.9,
         "kind": "on_time"
       },
       "fire_claim": null,
-      "last_run_at": "2026-12-02T00:00:32.367347+11:00",
+      "last_run_at": "2026-12-02T01:00:27.698016+11:00",
       "last_status": "ok",
       "last_error": null,
       "failure_streak": 0,
@@ -4147,15 +4147,15 @@
         "HERMES_PROFILE": "fork"
       },
       "timeout_seconds": 120,
-      "next_run_at": "2026-12-02T01:00:00+11:00",
+      "next_run_at": "2026-12-02T02:00:00+11:00",
       "last_dispatch": {
-        "scheduled_at": "2026-12-02T00:00:00+11:00",
-        "dispatched_at": "2026-12-02T00:00:13.806743+11:00",
-        "lateness_seconds": 13.8,
+        "scheduled_at": "2026-12-02T01:00:00+11:00",
+        "dispatched_at": "2026-12-02T01:00:13.858690+11:00",
+        "lateness_seconds": 13.9,
         "kind": "on_time"
       },
       "fire_claim": null,
-      "last_run_at": "2026-12-02T00:00:29.021803+11:00",
+      "last_run_at": "2026-12-02T01:00:34.254796+11:00",
       "last_status": "ok",
       "last_error": null,
       "failure_streak": 0,
@@ -4345,15 +4345,15 @@
         "HERMES_PROFILE": "fork"
       },
       "timeout_seconds": 120,
-      "next_run_at": "2026-12-02T00:30:00+11:00",
+      "next_run_at": "2026-12-02T01:30:00+11:00",
       "last_dispatch": {
-        "scheduled_at": "2026-12-02T00:00:00+11:00",
-        "dispatched_at": "2026-12-02T00:00:13.806743+11:00",
-        "lateness_seconds": 13.8,
+        "scheduled_at": "2026-12-02T01:00:00+11:00",
+        "dispatched_at": "2026-12-02T01:00:13.858690+11:00",
+        "lateness_seconds": 13.9,
         "kind": "on_time"
       },
       "fire_claim": null,
-      "last_run_at": "2026-12-02T00:00:31.136960+11:00",
+      "last_run_at": "2026-12-02T01:00:37.737058+11:00",
       "last_status": "ok",
       "last_error": null,
       "failure_streak": 0,
@@ -4411,15 +4411,15 @@
         "HERMES_PROFILE": "fork"
       },
       "timeout_seconds": 120,
-      "next_run_at": "2026-12-02T00:30:00+11:00",
+      "next_run_at": "2026-12-02T01:30:00+11:00",
       "last_dispatch": {
-        "scheduled_at": "2026-12-02T00:00:00+11:00",
-        "dispatched_at": "2026-12-02T00:00:13.806743+11:00",
-        "lateness_seconds": 13.8,
+        "scheduled_at": "2026-12-02T01:00:00+11:00",
+        "dispatched_at": "2026-12-02T01:00:13.858690+11:00",
+        "lateness_seconds": 13.9,
         "kind": "on_time"
       },
       "fire_claim": null,
-      "last_run_at": "2026-12-02T00:00:33.043029+11:00",
+      "last_run_at": "2026-12-02T01:00:33.312837+11:00",
       "last_status": "ok",
       "last_error": null,
       "failure_streak": 0,
@@ -4444,15 +4444,15 @@
         "HERMES_PROFILE": "fork"
       },
       "timeout_seconds": 120,
-      "next_run_at": "2026-12-02T00:30:00+11:00",
+      "next_run_at": "2026-12-02T01:30:00+11:00",
       "last_dispatch": {
-        "scheduled_at": "2026-12-02T00:00:00+11:00",
-        "dispatched_at": "2026-12-02T00:00:13.806743+11:00",
-        "lateness_seconds": 13.8,
+        "scheduled_at": "2026-12-02T01:00:00+11:00",
+        "dispatched_at": "2026-12-02T01:00:13.858690+11:00",
+        "lateness_seconds": 13.9,
         "kind": "on_time"
       },
       "fire_claim": null,
-      "last_run_at": "2026-12-02T00:00:38.709805+11:00",
+      "last_run_at": "2026-12-02T01:00:40.284064+11:00",
       "last_status": "ok",
       "last_error": null,
       "failure_streak": 0,
@@ -4477,15 +4477,15 @@
         "HERMES_PROFILE": "fork"
       },
       "timeout_seconds": 120,
-      "next_run_at": "2026-12-02T00:30:00+11:00",
+      "next_run_at": "2026-12-02T01:30:00+11:00",
       "last_dispatch": {
-        "scheduled_at": "2026-12-02T00:00:00+11:00",
-        "dispatched_at": "2026-12-02T00:00:13.806743+11:00",
-        "lateness_seconds": 13.8,
+        "scheduled_at": "2026-12-02T01:00:00+11:00",
+        "dispatched_at": "2026-12-02T01:00:13.858690+11:00",
+        "lateness_seconds": 13.9,
         "kind": "on_time"
       },
       "fire_claim": null,
-      "last_run_at": "2026-12-02T00:00:40.677473+11:00",
+      "last_run_at": "2026-12-02T01:00:41.393985+11:00",
       "last_status": "ok",
       "last_error": null,
       "failure_streak": 0,
@@ -4510,15 +4510,15 @@
         "HERMES_PROFILE": "fork"
       },
       "timeout_seconds": 120,
-      "next_run_at": "2026-12-02T00:30:00+11:00",
+      "next_run_at": "2026-12-02T01:30:00+11:00",
       "last_dispatch": {
-        "scheduled_at": "2026-12-02T00:00:00+11:00",
-        "dispatched_at": "2026-12-02T00:00:13.806743+11:00",
-        "lateness_seconds": 13.8,
+        "scheduled_at": "2026-12-02T01:00:00+11:00",
+        "dispatched_at": "2026-12-02T01:00:13.858690+11:00",
+        "lateness_seconds": 13.9,
         "kind": "on_time"
       },
       "fire_claim": null,
-      "last_run_at": "2026-12-02T00:00:37.137958+11:00",
+      "last_run_at": "2026-12-02T01:00:41.745561+11:00",
       "last_status": "ok",
       "last_error": null,
       "failure_streak": 0,
@@ -4609,15 +4609,15 @@
         "HERMES_PROFILE": "fork"
       },
       "timeout_seconds": 120,
-      "next_run_at": "2026-12-02T00:30:00+11:00",
+      "next_run_at": "2026-12-02T01:30:00+11:00",
       "last_dispatch": {
-        "scheduled_at": "2026-12-02T00:00:00+11:00",
-        "dispatched_at": "2026-12-02T00:00:13.806743+11:00",
-        "lateness_seconds": 13.8,
+        "scheduled_at": "2026-12-02T01:00:00+11:00",
+        "dispatched_at": "2026-12-02T01:00:13.858690+11:00",
+        "lateness_seconds": 13.9,
         "kind": "on_time"
       },
       "fire_claim": null,
-      "last_run_at": "2026-12-02T00:00:44.302524+11:00",
+      "last_run_at": "2026-12-02T01:00:48.387294+11:00",
       "last_status": "ok",
       "last_error": null,
       "failure_streak": 0,
@@ -4840,15 +4840,15 @@
         "HERMES_PROFILE": "fork"
       },
       "timeout_seconds": 120,
-      "next_run_at": "2026-12-02T00:30:00+11:00",
+      "next_run_at": "2026-12-02T01:30:00+11:00",
       "last_dispatch": {
-        "scheduled_at": "2026-12-02T00:00:00+11:00",
-        "dispatched_at": "2026-12-02T00:00:13.806743+11:00",
-        "lateness_seconds": 13.8,
+        "scheduled_at": "2026-12-02T01:00:00+11:00",
+        "dispatched_at": "2026-12-02T01:00:13.858690+11:00",
+        "lateness_seconds": 13.9,
         "kind": "on_time"
       },
       "fire_claim": null,
-      "last_run_at": "2026-12-02T00:00:51.772194+11:00",
+      "last_run_at": "2026-12-02T01:00:49.298660+11:00",
       "last_status": "ok",
       "last_error": null,
       "failure_streak": 0,
@@ -5366,15 +5366,15 @@
       "timeout_seconds": 120,
       "priority": 3,
       "name": "routing-alarm-bridge",
-      "next_run_at": "2026-12-02T00:30:00+11:00",
+      "next_run_at": "2026-12-02T01:30:00+11:00",
       "last_dispatch": {
-        "scheduled_at": "2026-12-02T00:00:00+11:00",
-        "dispatched_at": "2026-12-02T00:00:13.806743+11:00",
-        "lateness_seconds": 13.8,
+        "scheduled_at": "2026-12-02T01:00:00+11:00",
+        "dispatched_at": "2026-12-02T01:00:13.858690+11:00",
+        "lateness_seconds": 13.9,
         "kind": "on_time"
       },
       "fire_claim": null,
-      "last_run_at": "2026-12-02T00:00:47.837927+11:00",
+      "last_run_at": "2026-12-02T01:00:50.107966+11:00",
       "last_status": "ok",
       "last_error": null,
       "failure_streak": 0,
@@ -5465,15 +5465,15 @@
       "schedule_display": "every 60m",
       "repeat": {
         "times": null,
-        "completed": 530
+        "completed": 531
       },
       "enabled": true,
       "state": "scheduled",
       "paused_at": null,
       "paused_reason": null,
       "created_at": "2026-10-09T11:59:45.592461+11:00",
-      "next_run_at": "2026-12-02T00:43:34.882941+11:00",
-      "last_run_at": "2026-12-01T23:43:34.882941+11:00",
+      "next_run_at": "2026-12-02T01:44:31.864462+11:00",
+      "last_run_at": "2026-12-02T00:44:31.864462+11:00",
       "last_status": "ok",
       "last_error": null,
       "last_delivery_error": null,
@@ -5488,9 +5488,9 @@
       "enabled_toolsets": null,
       "workdir": null,
       "last_dispatch": {
-        "scheduled_at": "2026-12-01T23:42:36.071455+11:00",
-        "dispatched_at": "2026-12-01T23:43:18.045989+11:00",
-        "lateness_seconds": 42.0,
+        "scheduled_at": "2026-12-02T00:43:34.882941+11:00",
+        "dispatched_at": "2026-12-02T00:44:13.847397+11:00",
+        "lateness_seconds": 39.0,
         "kind": "on_time"
       },
       "fire_claim": null,
@@ -5959,7 +5959,7 @@
       "script": "/var/home/rainbow/.hermes/profiles/fork/scripts/cbf-loop-constraint.py",
       "no_agent": true,
       "description": "CBF gate between loop-PID output and irreversible actions",
-      "next_run_at": "2026-12-02T00:37:00+11:00",
+      "next_run_at": "2026-12-02T01:37:00+11:00",
       "env": {
         "HERMES_PROFILE": "fork",
         "HERMES_HOME": "/var/home/rainbow/.hermes"
@@ -5968,13 +5968,13 @@
       "enabled": true,
       "state": "scheduled",
       "last_dispatch": {
-        "scheduled_at": "2026-12-02T00:07:00+11:00",
-        "dispatched_at": "2026-12-02T00:07:13.848246+11:00",
+        "scheduled_at": "2026-12-02T01:07:00+11:00",
+        "dispatched_at": "2026-12-02T01:07:13.844076+11:00",
         "lateness_seconds": 13.8,
         "kind": "on_time"
       },
       "fire_claim": null,
-      "last_run_at": "2026-12-02T00:07:17.534205+11:00",
+      "last_run_at": "2026-12-02T01:07:17.502834+11:00",
       "last_status": "ok",
       "last_error": null,
       "failure_streak": 0,
@@ -7070,15 +7070,15 @@
       "schedule_display": "every 720m",
       "repeat": {
         "times": null,
-        "completed": 20
+        "completed": 21
       },
       "enabled": true,
       "state": "scheduled",
       "paused_at": null,
       "paused_reason": null,
       "created_at": "2026-11-20T14:16:05.915031+11:00",
-      "next_run_at": "2026-12-02T01:16:33.487345+11:00",
-      "last_run_at": "2026-12-01T13:16:33.487345+11:00",
+      "next_run_at": "2026-12-02T13:17:17.766220+11:00",
+      "last_run_at": "2026-12-02T01:17:17.766220+11:00",
       "last_status": "ok",
       "last_error": null,
       "last_delivery_error": null,
@@ -7100,10 +7100,10 @@
       "enabled_toolsets": null,
       "workdir": null,
       "last_dispatch": {
-        "scheduled_at": "2026-12-01T12:51:58.464596+11:00",
-        "dispatched_at": "2026-12-01T13:12:31.940420+11:00",
-        "lateness_seconds": 1233.5,
-        "kind": "late"
+        "scheduled_at": "2026-12-02T01:16:33.487345+11:00",
+        "dispatched_at": "2026-12-02T01:17:13.841678+11:00",
+        "lateness_seconds": 40.4,
+        "kind": "on_time"
       },
       "fire_claim": null
     },
@@ -7130,15 +7130,15 @@
       "schedule_display": "every 60m",
       "repeat": {
         "times": null,
-        "completed": 206
+        "completed": 207
       },
       "enabled": true,
       "state": "scheduled",
       "paused_at": null,
       "paused_reason": null,
       "created_at": "2026-11-20T14:16:06.060823+11:00",
-      "next_run_at": "2026-12-02T00:43:35.878491+11:00",
-      "last_run_at": "2026-12-01T23:43:35.878491+11:00",
+      "next_run_at": "2026-12-02T01:44:29.923564+11:00",
+      "last_run_at": "2026-12-02T00:44:29.923564+11:00",
       "last_status": "ok",
       "last_error": null,
       "last_delivery_error": null,
@@ -7160,9 +7160,9 @@
       "enabled_toolsets": null,
       "workdir": null,
       "last_dispatch": {
-        "scheduled_at": "2026-12-01T23:42:41.957169+11:00",
-        "dispatched_at": "2026-12-01T23:43:18.045989+11:00",
-        "lateness_seconds": 36.1,
+        "scheduled_at": "2026-12-02T00:43:35.878491+11:00",
+        "dispatched_at": "2026-12-02T00:44:13.847397+11:00",
+        "lateness_seconds": 38.0,
         "kind": "on_time"
       },
       "fire_claim": null
@@ -7247,15 +7247,15 @@
       "schedule_display": "every 30m",
       "repeat": {
         "times": null,
-        "completed": 399
+        "completed": 402
       },
       "enabled": true,
       "state": "scheduled",
       "paused_at": null,
       "paused_reason": null,
       "created_at": "2026-11-20T14:18:01.204837+11:00",
-      "next_run_at": "2026-12-02T00:19:18.013150+11:00",
-      "last_run_at": "2026-12-01T23:49:18.013150+11:00",
+      "next_run_at": "2026-12-02T01:52:17.792780+11:00",
+      "last_run_at": "2026-12-02T01:22:17.792780+11:00",
       "last_status": "ok",
       "last_error": null,
       "last_delivery_error": null,
@@ -7277,9 +7277,9 @@
       "enabled_toolsets": null,
       "workdir": null,
       "last_dispatch": {
-        "scheduled_at": "2026-12-01T23:48:18.153631+11:00",
-        "dispatched_at": "2026-12-01T23:49:13.843790+11:00",
-        "lateness_seconds": 55.7,
+        "scheduled_at": "2026-12-02T01:21:30.611096+11:00",
+        "dispatched_at": "2026-12-02T01:22:13.802744+11:00",
+        "lateness_seconds": 43.2,
         "kind": "on_time"
       },
       "fire_claim": null
@@ -7307,15 +7307,15 @@
       "schedule_display": "every 30m",
       "repeat": {
         "times": null,
-        "completed": 400
+        "completed": 403
       },
       "enabled": true,
       "state": "scheduled",
       "paused_at": null,
       "paused_reason": null,
       "created_at": "2026-11-20T14:30:19.288760+11:00",
-      "next_run_at": "2026-12-02T00:19:27.945337+11:00",
-      "last_run_at": "2026-12-01T23:49:27.945337+11:00",
+      "next_run_at": "2026-12-02T01:52:21.821736+11:00",
+      "last_run_at": "2026-12-02T01:22:21.821736+11:00",
       "last_status": "ok",
       "last_error": null,
       "last_delivery_error": null,
@@ -7337,9 +7337,9 @@
       "enabled_toolsets": null,
       "workdir": null,
       "last_dispatch": {
-        "scheduled_at": "2026-12-01T23:48:22.402752+11:00",
-        "dispatched_at": "2026-12-01T23:49:13.843790+11:00",
-        "lateness_seconds": 51.4,
+        "scheduled_at": "2026-12-02T01:21:31.030610+11:00",
+        "dispatched_at": "2026-12-02T01:22:13.802744+11:00",
+        "lateness_seconds": 42.8,
         "kind": "on_time"
       },
       "fire_claim": null
@@ -7487,15 +7487,15 @@
       "schedule_display": "every 60m",
       "repeat": {
         "times": null,
-        "completed": 206
+        "completed": 207
       },
       "enabled": true,
       "state": "scheduled",
       "paused_at": null,
       "paused_reason": null,
       "created_at": "2026-11-20T14:30:19.834944+11:00",
-      "next_run_at": "2026-12-02T00:43:36.239284+11:00",
-      "last_run_at": "2026-12-01T23:43:36.239284+11:00",
+      "next_run_at": "2026-12-02T01:44:30.633546+11:00",
+      "last_run_at": "2026-12-02T00:44:30.633546+11:00",
       "last_status": "ok",
       "last_error": null,
       "last_delivery_error": null,
@@ -7517,9 +7517,9 @@
       "enabled_toolsets": null,
       "workdir": null,
       "last_dispatch": {
-        "scheduled_at": "2026-12-01T23:42:37.001915+11:00",
-        "dispatched_at": "2026-12-01T23:43:18.045989+11:00",
-        "lateness_seconds": 41.0,
+        "scheduled_at": "2026-12-02T00:43:36.239284+11:00",
+        "dispatched_at": "2026-12-02T00:44:13.847397+11:00",
+        "lateness_seconds": 37.6,
         "kind": "on_time"
       },
       "fire_claim": null
@@ -7547,15 +7547,15 @@
       "schedule_display": "every 60m",
       "repeat": {
         "times": null,
-        "completed": 206
+        "completed": 207
       },
       "enabled": true,
       "state": "scheduled",
       "paused_at": null,
       "paused_reason": null,
       "created_at": "2026-11-20T14:35:59.560195+11:00",
-      "next_run_at": "2026-12-02T00:43:38.849501+11:00",
-      "last_run_at": "2026-12-01T23:43:38.849501+11:00",
+      "next_run_at": "2026-12-02T01:44:33.701149+11:00",
+      "last_run_at": "2026-12-02T00:44:33.701149+11:00",
       "last_status": "ok",
       "last_error": null,
       "last_delivery_error": null,
@@ -7577,9 +7577,9 @@
       "enabled_toolsets": null,
       "workdir": null,
       "last_dispatch": {
-        "scheduled_at": "2026-12-01T23:42:39.643809+11:00",
-        "dispatched_at": "2026-12-01T23:43:18.045989+11:00",
-        "lateness_seconds": 38.4,
+        "scheduled_at": "2026-12-02T00:43:38.849501+11:00",
+        "dispatched_at": "2026-12-02T00:44:13.847397+11:00",
+        "lateness_seconds": 35.0,
         "kind": "on_time"
       },
       "fire_claim": null
@@ -7607,15 +7607,15 @@
       "schedule_display": "every 30m",
       "repeat": {
         "times": null,
-        "completed": 398
+        "completed": 401
       },
       "enabled": true,
       "state": "scheduled",
       "paused_at": null,
       "paused_reason": null,
       "created_at": "2026-11-20T14:58:04.632777+11:00",
-      "next_run_at": "2026-12-02T00:19:25.486749+11:00",
-      "last_run_at": "2026-12-01T23:49:25.486749+11:00",
+      "next_run_at": "2026-12-02T01:52:25.333013+11:00",
+      "last_run_at": "2026-12-02T01:22:25.333013+11:00",
       "last_status": "ok",
       "last_error": null,
       "last_delivery_error": null,
@@ -7637,9 +7637,9 @@
       "enabled_toolsets": null,
       "workdir": null,
       "last_dispatch": {
-        "scheduled_at": "2026-12-01T23:48:25.497990+11:00",
-        "dispatched_at": "2026-12-01T23:49:13.843790+11:00",
-        "lateness_seconds": 48.3,
+        "scheduled_at": "2026-12-02T01:21:31.612415+11:00",
+        "dispatched_at": "2026-12-02T01:22:13.802744+11:00",
+        "lateness_seconds": 42.2,
         "kind": "on_time"
       },
       "fire_claim": null
@@ -7667,15 +7667,15 @@
       "schedule_display": "every 60m",
       "repeat": {
         "times": null,
-        "completed": 206
+        "completed": 207
       },
       "enabled": true,
       "state": "scheduled",
       "paused_at": null,
       "paused_reason": null,
       "created_at": "2026-11-20T14:58:04.771075+11:00",
-      "next_run_at": "2026-12-02T00:43:39.912544+11:00",
-      "last_run_at": "2026-12-01T23:43:39.912544+11:00",
+      "next_run_at": "2026-12-02T01:44:34.233970+11:00",
+      "last_run_at": "2026-12-02T00:44:34.233970+11:00",
       "last_status": "ok",
       "last_error": null,
       "last_delivery_error": null,
@@ -7697,9 +7697,9 @@
       "enabled_toolsets": null,
       "workdir": null,
       "last_dispatch": {
-        "scheduled_at": "2026-12-01T23:42:40.586276+11:00",
-        "dispatched_at": "2026-12-01T23:43:18.045989+11:00",
-        "lateness_seconds": 37.5,
+        "scheduled_at": "2026-12-02T00:43:39.912544+11:00",
+        "dispatched_at": "2026-12-02T00:44:13.847397+11:00",
+        "lateness_seconds": 33.9,
         "kind": "on_time"
       },
       "fire_claim": null
@@ -7727,15 +7727,15 @@
       "schedule_display": "every 30m",
       "repeat": {
         "times": null,
-        "completed": 398
+        "completed": 401
       },
       "enabled": true,
       "state": "scheduled",
       "paused_at": null,
       "paused_reason": null,
       "created_at": "2026-11-20T14:58:04.908316+11:00",
-      "next_run_at": "2026-12-02T00:19:26.142689+11:00",
-      "last_run_at": "2026-12-01T23:49:26.142689+11:00",
+      "next_run_at": "2026-12-02T01:52:25.880049+11:00",
+      "last_run_at": "2026-12-02T01:22:25.880049+11:00",
       "last_status": "ok",
       "last_error": null,
       "last_delivery_error": null,
@@ -7757,9 +7757,9 @@
       "enabled_toolsets": null,
       "workdir": null,
       "last_dispatch": {
-        "scheduled_at": "2026-12-01T23:48:26.138568+11:00",
-        "dispatched_at": "2026-12-01T23:49:13.843790+11:00",
-        "lateness_seconds": 47.7,
+        "scheduled_at": "2026-12-02T01:21:34.478867+11:00",
+        "dispatched_at": "2026-12-02T01:22:13.802744+11:00",
+        "lateness_seconds": 39.3,
         "kind": "on_time"
       },
       "fire_claim": null
@@ -7787,15 +7787,15 @@
       "schedule_display": "every 30m",
       "repeat": {
         "times": null,
-        "completed": 398
+        "completed": 401
       },
       "enabled": true,
       "state": "scheduled",
       "paused_at": null,
       "paused_reason": null,
       "created_at": "2026-11-20T14:58:05.034248+11:00",
-      "next_run_at": "2026-12-02T00:19:29.223338+11:00",
-      "last_run_at": "2026-12-01T23:49:29.223338+11:00",
+      "next_run_at": "2026-12-02T01:52:28.783165+11:00",
+      "last_run_at": "2026-12-02T01:22:28.783165+11:00",
       "last_status": "ok",
       "last_error": null,
       "last_delivery_error": null,
@@ -7817,9 +7817,9 @@
       "enabled_toolsets": null,
       "workdir": null,
       "last_dispatch": {
-        "scheduled_at": "2026-12-01T23:48:29.229954+11:00",
-        "dispatched_at": "2026-12-01T23:49:13.843790+11:00",
-        "lateness_seconds": 44.6,
+        "scheduled_at": "2026-12-02T01:21:34.823636+11:00",
+        "dispatched_at": "2026-12-02T01:22:13.802744+11:00",
+        "lateness_seconds": 39.0,
         "kind": "on_time"
       },
       "fire_claim": null
@@ -7847,15 +7847,15 @@
       "schedule_display": "every 60m",
       "repeat": {
         "times": null,
-        "completed": 206
+        "completed": 207
       },
       "enabled": true,
       "state": "scheduled",
       "paused_at": null,
       "paused_reason": null,
       "created_at": "2026-11-20T14:58:21.493470+11:00",
-      "next_run_at": "2026-12-02T00:43:40.892003+11:00",
-      "last_run_at": "2026-12-01T23:43:40.892003+11:00",
+      "next_run_at": "2026-12-02T01:44:36.084739+11:00",
+      "last_run_at": "2026-12-02T00:44:36.084739+11:00",
       "last_status": "ok",
       "last_error": null,
       "last_delivery_error": null,
@@ -7877,9 +7877,9 @@
       "enabled_toolsets": null,
       "workdir": null,
       "last_dispatch": {
-        "scheduled_at": "2026-12-01T23:42:43.682845+11:00",
-        "dispatched_at": "2026-12-01T23:43:18.045989+11:00",
-        "lateness_seconds": 34.4,
+        "scheduled_at": "2026-12-02T00:43:40.892003+11:00",
+        "dispatched_at": "2026-12-02T00:44:13.847397+11:00",
+        "lateness_seconds": 33.0,
         "kind": "on_time"
       },
       "fire_claim": null
@@ -7967,15 +7967,15 @@
       "schedule_display": "every 30m",
       "repeat": {
         "times": null,
-        "completed": 398
+        "completed": 401
       },
       "enabled": true,
       "state": "scheduled",
       "paused_at": null,
       "paused_reason": null,
       "created_at": "2026-11-20T14:58:21.828569+11:00",
-      "next_run_at": "2026-12-02T00:19:29.717854+11:00",
-      "last_run_at": "2026-12-01T23:49:29.717854+11:00",
+      "next_run_at": "2026-12-02T01:52:29.353542+11:00",
+      "last_run_at": "2026-12-02T01:22:29.353542+11:00",
       "last_status": "ok",
       "last_error": null,
       "last_delivery_error": null,
@@ -7997,9 +7997,9 @@
       "enabled_toolsets": null,
       "workdir": null,
       "last_dispatch": {
-        "scheduled_at": "2026-12-01T23:48:30.063632+11:00",
-        "dispatched_at": "2026-12-01T23:49:13.843790+11:00",
-        "lateness_seconds": 43.8,
+        "scheduled_at": "2026-12-02T01:21:35.594213+11:00",
+        "dispatched_at": "2026-12-02T01:22:13.802744+11:00",
+        "lateness_seconds": 38.2,
         "kind": "on_time"
       },
       "fire_claim": null
@@ -8087,15 +8087,15 @@
       "schedule_display": "every 60m",
       "repeat": {
         "times": null,
-        "completed": 206
+        "completed": 207
       },
       "enabled": true,
       "state": "scheduled",
       "paused_at": null,
       "paused_reason": null,
       "created_at": "2026-11-20T14:58:22.118042+11:00",
-      "next_run_at": "2026-12-02T00:43:43.039002+11:00",
-      "last_run_at": "2026-12-01T23:43:43.039002+11:00",
+      "next_run_at": "2026-12-02T01:44:37.862163+11:00",
+      "last_run_at": "2026-12-02T00:44:37.862163+11:00",
       "last_status": "ok",
       "last_error": null,
       "last_delivery_error": null,
@@ -8117,9 +8117,9 @@
       "enabled_toolsets": null,
       "workdir": null,
       "last_dispatch": {
-        "scheduled_at": "2026-12-01T23:42:44.500020+11:00",
-        "dispatched_at": "2026-12-01T23:43:18.045989+11:00",
-        "lateness_seconds": 33.5,
+        "scheduled_at": "2026-12-02T00:43:43.039002+11:00",
+        "dispatched_at": "2026-12-02T00:44:13.847397+11:00",
+        "lateness_seconds": 30.8,
         "kind": "on_time"
       },
       "fire_claim": null
@@ -8147,15 +8147,15 @@
       "schedule_display": "every 60m",
       "repeat": {
         "times": null,
-        "completed": 206
+        "completed": 207
       },
       "enabled": true,
       "state": "scheduled",
       "paused_at": null,
       "paused_reason": null,
       "created_at": "2026-11-20T14:58:22.261953+11:00",
-      "next_run_at": "2026-12-02T00:43:43.991585+11:00",
-      "last_run_at": "2026-12-01T23:43:43.991585+11:00",
+      "next_run_at": "2026-12-02T01:44:38.203837+11:00",
+      "last_run_at": "2026-12-02T00:44:38.203837+11:00",
       "last_status": "ok",
       "last_error": null,
       "last_delivery_error": null,
@@ -8177,9 +8177,9 @@
       "enabled_toolsets": null,
       "workdir": null,
       "last_dispatch": {
-        "scheduled_at": "2026-12-01T23:42:45.808291+11:00",
-        "dispatched_at": "2026-12-01T23:43:18.045989+11:00",
-        "lateness_seconds": 32.2,
+        "scheduled_at": "2026-12-02T00:43:43.991585+11:00",
+        "dispatched_at": "2026-12-02T00:44:13.847397+11:00",
+        "lateness_seconds": 29.9,
         "kind": "on_time"
       },
       "fire_claim": null
@@ -8264,15 +8264,15 @@
       "schedule_display": "every 60m",
       "repeat": {
         "times": null,
-        "completed": 206
+        "completed": 207
       },
       "enabled": true,
       "state": "scheduled",
       "paused_at": null,
       "paused_reason": null,
       "created_at": "2026-11-20T14:58:22.572273+11:00",
-      "next_run_at": "2026-12-02T00:43:44.747627+11:00",
-      "last_run_at": "2026-12-01T23:43:44.747627+11:00",
+      "next_run_at": "2026-12-02T01:44:45.542351+11:00",
+      "last_run_at": "2026-12-02T00:44:45.542351+11:00",
       "last_status": "ok",
       "last_error": null,
       "last_delivery_error": null,
@@ -8294,9 +8294,9 @@
       "enabled_toolsets": null,
       "workdir": null,
       "last_dispatch": {
-        "scheduled_at": "2026-12-01T23:42:47.414873+11:00",
-        "dispatched_at": "2026-12-01T23:43:18.045989+11:00",
-        "lateness_seconds": 30.6,
+        "scheduled_at": "2026-12-02T00:43:44.747627+11:00",
+        "dispatched_at": "2026-12-02T00:44:13.847397+11:00",
+        "lateness_seconds": 29.1,
         "kind": "on_time"
       },
       "fire_claim": null
@@ -8501,15 +8501,15 @@
       "schedule_display": "every 60m",
       "repeat": {
         "times": null,
-        "completed": 206
+        "completed": 207
       },
       "enabled": true,
       "state": "scheduled",
       "paused_at": null,
       "paused_reason": null,
       "created_at": "2026-11-20T14:58:23.164867+11:00",
-      "next_run_at": "2026-12-02T00:43:47.355548+11:00",
-      "last_run_at": "2026-12-01T23:43:47.355548+11:00",
+      "next_run_at": "2026-12-02T01:44:42.067746+11:00",
+      "last_run_at": "2026-12-02T00:44:42.067746+11:00",
       "last_status": "ok",
       "last_error": null,
       "last_delivery_error": null,
@@ -8531,9 +8531,9 @@
       "enabled_toolsets": null,
       "workdir": null,
       "last_dispatch": {
-        "scheduled_at": "2026-12-01T23:42:48.907562+11:00",
-        "dispatched_at": "2026-12-01T23:43:18.045989+11:00",
-        "lateness_seconds": 29.1,
+        "scheduled_at": "2026-12-02T00:43:47.355548+11:00",
+        "dispatched_at": "2026-12-02T00:44:13.847397+11:00",
+        "lateness_seconds": 26.5,
         "kind": "on_time"
       },
       "fire_claim": null
@@ -8561,15 +8561,15 @@
       "schedule_display": "every 60m",
       "repeat": {
         "times": null,
-        "completed": 206
+        "completed": 207
       },
       "enabled": true,
       "state": "scheduled",
       "paused_at": null,
       "paused_reason": null,
       "created_at": "2026-11-20T15:03:02.150989+11:00",
-      "next_run_at": "2026-12-02T00:43:48.004440+11:00",
-      "last_run_at": "2026-12-01T23:43:48.004440+11:00",
+      "next_run_at": "2026-12-02T01:44:41.784740+11:00",
+      "last_run_at": "2026-12-02T00:44:41.784740+11:00",
       "last_status": "ok",
       "last_error": null,
       "last_delivery_error": null,
@@ -8591,9 +8591,9 @@
       "enabled_toolsets": null,
       "workdir": null,
       "last_dispatch": {
-        "scheduled_at": "2026-12-01T23:42:49.681260+11:00",
-        "dispatched_at": "2026-12-01T23:43:18.045989+11:00",
-        "lateness_seconds": 28.4,
+        "scheduled_at": "2026-12-02T00:43:48.004440+11:00",
+        "dispatched_at": "2026-12-02T00:44:13.847397+11:00",
+        "lateness_seconds": 25.8,
         "kind": "on_time"
       },
       "fire_claim": null
@@ -8621,15 +8621,15 @@
       "schedule_display": "every 60m",
       "repeat": {
         "times": null,
-        "completed": 189
+        "completed": 190
       },
       "enabled": true,
       "state": "scheduled",
       "paused_at": null,
       "paused_reason": null,
       "created_at": "2026-11-21T19:42:36.419883+11:00",
-      "next_run_at": "2026-12-02T00:43:48.530642+11:00",
-      "last_run_at": "2026-12-01T23:43:48.530642+11:00",
+      "next_run_at": "2026-12-02T01:44:45.868989+11:00",
+      "last_run_at": "2026-12-02T00:44:45.868989+11:00",
       "last_status": "ok",
       "last_error": null,
       "last_delivery_error": null,
@@ -8651,9 +8651,9 @@
       "enabled_toolsets": null,
       "workdir": null,
       "last_dispatch": {
-        "scheduled_at": "2026-12-01T23:42:50.966713+11:00",
-        "dispatched_at": "2026-12-01T23:43:18.045989+11:00",
-        "lateness_seconds": 27.1,
+        "scheduled_at": "2026-12-02T00:43:48.530642+11:00",
+        "dispatched_at": "2026-12-02T00:44:13.847397+11:00",
+        "lateness_seconds": 25.3,
         "kind": "on_time"
       },
       "fire_claim": null,
@@ -8749,15 +8749,15 @@
       "schedule_display": "every 360m",
       "repeat": {
         "times": null,
-        "completed": 35
+        "completed": 36
       },
       "enabled": true,
       "state": "scheduled",
       "paused_at": null,
       "paused_reason": null,
       "created_at": "2026-11-21T19:42:36.419883+11:00",
-      "next_run_at": "2026-12-02T01:17:18.565571+11:00",
-      "last_run_at": "2026-12-01T19:17:18.565571+11:00",
+      "next_run_at": "2026-12-02T07:18:18.332541+11:00",
+      "last_run_at": "2026-12-02T01:18:18.332541+11:00",
       "last_status": "ok",
       "last_error": null,
       "last_delivery_error": null,
@@ -8779,9 +8779,9 @@
       "enabled_toolsets": null,
       "workdir": null,
       "last_dispatch": {
-        "scheduled_at": "2026-12-01T19:16:40.112024+11:00",
-        "dispatched_at": "2026-12-01T19:17:13.816809+11:00",
-        "lateness_seconds": 33.7,
+        "scheduled_at": "2026-12-02T01:17:18.565571+11:00",
+        "dispatched_at": "2026-12-02T01:18:13.842109+11:00",
+        "lateness_seconds": 55.3,
         "kind": "on_time"
       },
       "fire_claim": null,
@@ -8860,15 +8860,15 @@
       "prompt": "",
       "skills": [],
       "skill": null,
-      "next_run_at": "2026-12-02T00:44:17.609708+11:00",
+      "next_run_at": "2026-12-02T01:45:24.021234+11:00",
       "last_dispatch": {
-        "scheduled_at": "2026-12-01T23:43:21.384629+11:00",
-        "dispatched_at": "2026-12-01T23:44:13.820481+11:00",
-        "lateness_seconds": 52.4,
+        "scheduled_at": "2026-12-02T00:44:17.609708+11:00",
+        "dispatched_at": "2026-12-02T00:45:13.851698+11:00",
+        "lateness_seconds": 56.2,
         "kind": "on_time"
       },
       "fire_claim": null,
-      "last_run_at": "2026-12-01T23:44:17.609708+11:00",
+      "last_run_at": "2026-12-02T00:45:24.021234+11:00",
       "last_status": "ok",
       "last_error": null,
       "failure_streak": 0,
@@ -8932,20 +8932,20 @@
       "script": "/var/home/rainbow/.hermes/profiles/fork/scripts/compaction-signal-fuser.py",
       "no_agent": true,
       "description": "Naive-Bayes fusion of compaction trigger signals every 30m",
-      "next_run_at": "2026-12-02T01:00:00+11:00",
+      "next_run_at": "2026-12-02T02:00:00+11:00",
       "env": {
         "HERMES_PROFILE": "fork",
         "HERMES_HOME": "/var/home/rainbow/.hermes/profiles/fork",
         "HERMES_NO_SANDBOX": "1"
       },
       "last_dispatch": {
-        "scheduled_at": "2026-12-02T00:00:00+11:00",
-        "dispatched_at": "2026-12-02T00:00:13.806743+11:00",
-        "lateness_seconds": 13.8,
+        "scheduled_at": "2026-12-02T01:00:00+11:00",
+        "dispatched_at": "2026-12-02T01:00:13.858690+11:00",
+        "lateness_seconds": 13.9,
         "kind": "on_time"
       },
       "fire_claim": null,
-      "last_run_at": "2026-12-02T00:00:48.367794+11:00",
+      "last_run_at": "2026-12-02T01:00:58.296719+11:00",
       "last_status": "ok",
       "failure_streak": 0,
       "last_delivery_error": null,
@@ -9015,13 +9015,13 @@
         "HERMES_NO_SANDBOX": "1"
       },
       "last_dispatch": {
-        "scheduled_at": "2026-12-01T23:42:52.722136+11:00",
-        "dispatched_at": "2026-12-01T23:43:18.045989+11:00",
-        "lateness_seconds": 25.3,
+        "scheduled_at": "2026-12-02T00:43:57.159749+11:00",
+        "dispatched_at": "2026-12-02T00:44:13.847397+11:00",
+        "lateness_seconds": 16.7,
         "kind": "on_time"
       },
       "fire_claim": null,
-      "last_run_at": "2026-12-01T23:43:57.159749+11:00",
+      "last_run_at": "2026-12-02T00:44:46.028974+11:00",
       "last_status": "ok",
       "failure_streak": 0,
       "last_delivery_error": null,
@@ -9031,7 +9031,7 @@
       "enabled": true,
       "timeout_seconds": 120,
       "priority": 3,
-      "next_run_at": "2026-12-02T00:43:57.159749+11:00",
+      "next_run_at": "2026-12-02T01:44:46.028974+11:00",
       "last_failure": {
         "at": "2026-11-26T18:23:11.796474+11:00",
         "detail": "Restart-safe cron worker dispatch failed: cron external worker exited before ownership acknowledgement (exit 1); worker stderr: Failed to start transient scope unit: Transaction for hermes-worker-cron-relevance-compaction-trigger-0001-exec-f538feba387348afade02e9453bd2fbb.scope/start is destructive (app.slice has 'stop' job queued, but 'start' is included in transaction)."
@@ -9054,13 +9054,13 @@
         "HERMES_NO_SANDBOX": "1"
       },
       "last_dispatch": {
-        "scheduled_at": "2026-12-01T23:48:30.742214+11:00",
-        "dispatched_at": "2026-12-01T23:49:13.843790+11:00",
-        "lateness_seconds": 43.1,
+        "scheduled_at": "2026-12-02T01:21:38.446139+11:00",
+        "dispatched_at": "2026-12-02T01:22:13.802744+11:00",
+        "lateness_seconds": 35.4,
         "kind": "on_time"
       },
       "fire_claim": null,
-      "last_run_at": "2026-12-01T23:49:31.664191+11:00",
+      "last_run_at": "2026-12-02T01:22:30.043842+11:00",
       "last_status": "ok",
       "failure_streak": 0,
       "last_delivery_error": null,
@@ -9070,7 +9070,7 @@
       "enabled": true,
       "timeout_seconds": 120,
       "priority": 3,
-      "next_run_at": "2026-12-02T00:19:31.664191+11:00",
+      "next_run_at": "2026-12-02T01:52:30.043842+11:00",
       "last_failure": {
         "at": "2026-11-26T18:23:07.090803+11:00",
         "detail": "Restart-safe cron worker dispatch failed: cron external worker exited before ownership acknowledgement (exit 1); worker stderr: Failed to start transient scope unit: Transaction for hermes-worker-cron-rd-compaction-advisor-0001-exec-b6977c65ff3b4efa9f5989cbeb9b55e4.scope/start is destructive (systemd-exit.service has 'start' job queued, but 'stop' is included in transaction)."
@@ -9135,25 +9135,25 @@
         "HERMES_NO_SANDBOX": "1"
       },
       "last_dispatch": {
-        "scheduled_at": "2026-12-01T23:48:33.745580+11:00",
-        "dispatched_at": "2026-12-01T23:49:13.843790+11:00",
-        "lateness_seconds": 40.1,
+        "scheduled_at": "2026-12-02T01:21:39.128886+11:00",
+        "dispatched_at": "2026-12-02T01:22:13.802744+11:00",
+        "lateness_seconds": 34.7,
         "kind": "on_time"
       },
       "fire_claim": null,
-      "last_run_at": "2026-12-01T23:49:33.714103+11:00",
-      "last_status": "ok",
-      "failure_streak": 0,
+      "last_run_at": "2026-12-02T01:22:33.670790+11:00",
+      "last_status": "error",
+      "failure_streak": 1,
       "last_delivery_error": null,
       "state": "scheduled",
-      "last_error": null,
+      "last_error": "Script exited with code 2\nstderr:\n[gate_audit] no gate records found in /var/home/rainbow/.hermes/profiles/fork/cache/calibration-log.jsonl (records need a 'gate' field: act|flag|escalate).\nstdout:\nTip: run with --demo to see a demonstration.",
       "profile": "fork",
       "enabled": true,
       "timeout_seconds": 120,
       "priority": 3,
-      "next_run_at": "2026-12-02T00:19:33.714103+11:00",
+      "next_run_at": "2026-12-02T01:52:33.670790+11:00",
       "last_failure": {
-        "at": "2026-11-29T16:54:42.525756+11:00",
+        "at": "2026-12-02T01:22:33.670790+11:00",
         "detail": "Script exited with code 2\nstderr:\n[gate_audit] no gate records found in /var/home/rainbow/.hermes/profiles/fork/cache/calibration-log.jsonl (records need a 'gate' field: act|flag|escalate).\nstdout:\nTip: run with --demo to see a demonstration."
       }
     },
@@ -9174,13 +9174,13 @@
         "HERMES_NO_SANDBOX": "1"
       },
       "last_dispatch": {
-        "scheduled_at": "2026-12-01T23:18:17.479039+11:00",
-        "dispatched_at": "2026-12-01T23:19:13.809125+11:00",
-        "lateness_seconds": 56.3,
+        "scheduled_at": "2026-12-02T01:19:17.419418+11:00",
+        "dispatched_at": "2026-12-02T01:20:16.064696+11:00",
+        "lateness_seconds": 58.6,
         "kind": "on_time"
       },
       "fire_claim": null,
-      "last_run_at": "2026-12-01T23:19:17.419418+11:00",
+      "last_run_at": "2026-12-02T01:20:19.904006+11:00",
       "last_status": "ok",
       "failure_streak": 0,
       "last_delivery_error": null,
@@ -9190,7 +9190,7 @@
       "enabled": true,
       "timeout_seconds": 180,
       "priority": 3,
-      "next_run_at": "2026-12-02T01:19:17.419418+11:00",
+      "next_run_at": "2026-12-02T03:20:19.904006+11:00",
       "argv": [
         "--build"
       ],
@@ -9408,53 +9408,6 @@
       "pending_slot": null
     },
     {
-      "id": "online-calibration-recalibrator-0001",
-      "name": "online-calibration-recalibrator",
-      "prompt": null,
-      "skills": [],
-      "skill": null,
-      "model": null,
-      "provider": null,
-      "base_url": null,
-      "script": "/var/home/rainbow/.hermes/profiles/fork/scripts/cron-sandboxed/online-calibration-recalibrator-0001.sh",
-      "no_agent": true,
-      "description": "ORCA conformal recalibration from calibration-log.jsonl",
-      "context_from": null,
-      "schedule": {
-        "kind": "interval",
-        "minutes": 120,
-        "display": "every 120m"
-      },
-      "schedule_display": "every 120m",
-      "repeat": {
-        "times": null,
-        "completed": 0
-      },
-      "enabled": true,
-      "state": "scheduled",
-      "paused_at": null,
-      "paused_reason": null,
-      "created_at": "2026-12-01T22:53:15.952133+11:00",
-      "next_run_at": "2026-12-02T00:53:15.952133+11:00",
-      "last_run_at": null,
-      "last_status": null,
-      "last_error": null,
-      "last_delivery_error": null,
-      "failure_streak": 0,
-      "deliver": "local",
-      "origin": null,
-      "enabled_toolsets": null,
-      "workdir": null,
-      "profile": "fork",
-      "fire_claim": null,
-      "timeout_seconds": 300,
-      "priority": 3,
-      "env": {
-        "HERMES_PROFILE": "fork",
-        "HERMES_HOME": "/var/home/rainbow/.hermes"
-      }
-    },
-    {
       "id": "semantic-retrieval-uncertainty-0001",
       "name": "semantic-retrieval-uncertainty",
       "prompt": null,
@@ -9616,15 +9569,15 @@
       "schedule_display": "every 60m",
       "repeat": {
         "times": null,
-        "completed": 1
+        "completed": 2
       },
       "enabled": true,
       "state": "scheduled",
       "paused_at": null,
       "paused_reason": null,
       "created_at": "2026-12-01T22:53:15.952133+11:00",
-      "next_run_at": "2026-12-02T00:54:23.621009+11:00",
-      "last_run_at": "2026-12-01T23:54:23.621009+11:00",
+      "next_run_at": "2026-12-02T01:55:17.427166+11:00",
+      "last_run_at": "2026-12-02T00:55:17.427166+11:00",
       "last_status": "ok",
       "last_error": null,
       "last_delivery_error": null,
@@ -9642,9 +9595,9 @@
         "HERMES_HOME": "/var/home/rainbow/.hermes"
       },
       "last_dispatch": {
-        "scheduled_at": "2026-12-01T23:53:15.952133+11:00",
-        "dispatched_at": "2026-12-01T23:54:13.843047+11:00",
-        "lateness_seconds": 57.9,
+        "scheduled_at": "2026-12-02T00:54:23.621009+11:00",
+        "dispatched_at": "2026-12-02T00:55:13.822568+11:00",
+        "lateness_seconds": 50.2,
         "kind": "on_time"
       }
     },
@@ -9853,17 +9806,17 @@
       "failure_streak": 0,
       "last_status": "ok",
       "last_error": null,
-      "last_run_at": "2026-12-01T23:55:20.014464+11:00",
+      "last_run_at": "2026-12-02T00:56:23.538366+11:00",
       "last_dispatch": {
-        "scheduled_at": "2026-12-01T23:54:38.789786+11:00",
-        "dispatched_at": "2026-12-01T23:55:16.248286+11:00",
-        "lateness_seconds": 37.5,
+        "scheduled_at": "2026-12-02T00:55:20.014464+11:00",
+        "dispatched_at": "2026-12-02T00:56:13.848660+11:00",
+        "lateness_seconds": 53.8,
         "kind": "on_time"
       },
       "fire_claim": null,
       "last_delivery_error": null,
       "created_at": "2026-12-01T22:54:38.789786+11:00",
-      "next_run_at": "2026-12-02T00:55:20.014464+11:00"
+      "next_run_at": "2026-12-02T01:56:23.538366+11:00"
     },
     {
       "id": "memory-decay-scorer-0001",
@@ -10524,12 +10477,24 @@
       "timeout_seconds": 1800,
       "priority": 3,
       "created_at": "2026-12-01T12:32:54Z",
-      "next_run_at": "2026-12-02T00:32:54+11:00",
+      "next_run_at": "2026-12-02T01:33:17.745481+11:00",
       "origin": "script-wave",
       "tags": [
         "lifecycle",
         "delegation"
-      ]
+      ],
+      "last_dispatch": {
+        "scheduled_at": "2026-12-02T00:32:54+11:00",
+        "dispatched_at": "2026-12-02T00:33:13.812100+11:00",
+        "lateness_seconds": 19.8,
+        "kind": "on_time"
+      },
+      "fire_claim": null,
+      "last_run_at": "2026-12-02T00:33:17.745481+11:00",
+      "last_status": "ok",
+      "last_error": null,
+      "failure_streak": 0,
+      "last_delivery_error": null
     },
     {
       "id": "optimal-stopping-controller-0001",
@@ -10554,21 +10519,21 @@
       "timeout_seconds": 300,
       "priority": 3,
       "created_at": "2026-12-01T12:33:33Z",
-      "next_run_at": "2026-12-02T00:34:17.590499+11:00",
+      "next_run_at": "2026-12-02T01:36:17.554645+11:00",
       "origin": "empty-stub",
       "tags": [
         "empty-stub"
       ],
-      "last_run_at": "2026-12-02T00:04:17.590499+11:00",
+      "last_run_at": "2026-12-02T01:06:17.554645+11:00",
       "last_status": "ok",
       "last_error": null,
       "failure_streak": 0,
       "last_delivery_error": null,
       "fire_claim": null,
       "last_dispatch": {
-        "scheduled_at": "2026-12-02T00:03:33.538518+11:00",
-        "dispatched_at": "2026-12-02T00:04:13.842833+11:00",
-        "lateness_seconds": 40.3,
+        "scheduled_at": "2026-12-02T01:05:19.778224+11:00",
+        "dispatched_at": "2026-12-02T01:06:13.845370+11:00",
+        "lateness_seconds": 54.1,
         "kind": "on_time"
       }
     },
@@ -10771,5 +10736,5 @@
       "created_at": "2026-12-01T23:34:07.958629+11:00"
     }
   ],
-  "updated_at": "2026-12-02T00:11:24.303393+11:00"
+  "updated_at": "2026-12-02T01:22:38.516116+11:00"
 }
