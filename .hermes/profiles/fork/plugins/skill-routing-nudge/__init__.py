@@ -59,28 +59,48 @@ def _router_script_path() -> Path:
 def _load_index_with_tfidf() -> tuple[list[dict], dict] | None:
     """Import skill-router-index.py and call load_index_with_tfidf().
     Returns (skills, idf) or None on any error. Fail-open."""
+    result = None
     try:
         script = _router_script_path()
-        if not script.exists():
-            return None
-        spec = importlib.util.spec_from_file_location('_skill_router_idx', str(script))
-        if spec is None or spec.loader is None:
-            return None
-        # Check if already loaded (same path, re-use cached module)
-        mod_key = f'_skill_router_idx_{script.stat().st_mtime_ns}'
-        if mod_key in sys.modules:
-            mod = sys.modules[mod_key]
-        else:
-            mod = importlib.util.module_from_spec(spec)
-            sys.modules[mod_key] = mod
-            spec.loader.exec_module(mod)
-        fn = getattr(mod, 'load_index_with_tfidf', None)
-        if fn is None:
-            return None
-        skills, idf, _index = fn()
-        return skills, idf
+        if script.exists():
+            spec = importlib.util.spec_from_file_location('_skill_router_idx', str(script))
+            if spec is not None and spec.loader is not None:
+                # Check if already loaded (same path, re-use cached module)
+                mod_key = f'_skill_router_idx_{script.stat().st_mtime_ns}'
+                if mod_key in sys.modules:
+                    mod = sys.modules[mod_key]
+                else:
+                    mod = importlib.util.module_from_spec(spec)
+                    sys.modules[mod_key] = mod
+                    spec.loader.exec_module(mod)
+                fn = getattr(mod, 'load_index_with_tfidf', None)
+                if fn is not None:
+                    skills, idf, _index = fn()
+                    result = skills, idf
     except Exception as exc:
         logger.debug('skill-routing-nudge: _load_index_with_tfidf error: %s', exc)
+        result = None
+    if result is not None and result[0]:
+        return result
+    try:
+        graph_path = Path(
+            '/var/home/rainbow/.hermes/profiles/fork/cache/skill-graph.json'
+        )
+        data = json.loads(graph_path.read_text(encoding='utf-8'))
+        nodes = data.get('nodes') or []
+        synthetic_skills: list[dict] = []
+        for node in nodes:
+            if isinstance(node, dict):
+                node_str = str(node.get('name') or node.get('id') or '')
+            else:
+                node_str = str(node)
+            if not node_str:
+                continue
+            synthetic_skills.append(
+                {'name': node_str, 'description': node_str, 'tfidf': {}}
+            )
+        return (synthetic_skills, {})
+    except Exception:
         return None
 
 

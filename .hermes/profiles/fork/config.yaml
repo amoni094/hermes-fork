@@ -330,6 +330,8 @@ plugins:
     - billion-context
     - compaction-gate
     - lambda-tuner
+    - lifecycle-startup
+    - memory-access-decay
   entries:
     cobra-guard:
       settings:

@@ -347,6 +347,7 @@ def audit(config_path: Path, workspace: Path, report_path: Path) -> int:
     total_tools = 0
     total_flags = 0
     flagged_servers = 0
+    findings_list: list[dict] = []
 
     if not servers:
         lines.append("No mcp_servers / mcpServers / mcp key found in config.")
@@ -374,6 +375,13 @@ def audit(config_path: Path, workspace: Path, report_path: Path) -> int:
                 findings = classify_tool(tool, workspace)
                 tname = tool.get("name", "?")
                 tdesc = (tool.get("description") or "").replace("\n", " ")[:160]
+                flagged = bool(findings)
+                findings_list.append({
+                    "tool_name": tname,
+                    "verdict": "OVER-PRIVILEGED" if flagged else "OK",
+                    "privilege_level": "high" if flagged else "low",
+                    "usage_count": 0,
+                })
                 if findings:
                     server_flags += 1
                     total_flags += len(findings)
@@ -423,6 +431,20 @@ def audit(config_path: Path, workspace: Path, report_path: Path) -> int:
         with _os_m.fdopen(_tfd_m, 'w') as _f_m:
             _json_m.dump(_alarm_data_m, _f_m)
         _os_m.replace(_tmp_m, _alarm_path_m)
+    except Exception:
+        pass
+    try:
+        _json_path = Path(os.environ.get("HERMES_HOME", str(Path.home() / ".hermes"))) / "cache" / "mcp-privilege-report.json"
+        _json_path.parent.mkdir(parents=True, exist_ok=True)
+        _payload = {
+            "ts": datetime.now(timezone.utc).isoformat(),
+            "n_tools": total_tools,
+            "n_flagged": total_flags,
+            "findings": findings_list,
+        }
+        _tmp_json = _json_path.with_name(_json_path.name + ".tmp")
+        _tmp_json.write_text(json.dumps(_payload, indent=2) + "\n", encoding="utf-8")
+        os.replace(_tmp_json, _json_path)
     except Exception:
         pass
     return 1 if total_flags > 0 else 0

@@ -97,13 +97,19 @@ def score_facts(conn: sqlite3.Connection, now: datetime | None = None) -> dict[s
         )
     }
     if "fact_lifecycle" not in tables:
-        return {"scored": 0, "decay_candidates": [], "note": "no fact_lifecycle"}
+        return {
+            "scored": 0,
+            "decay_candidates": [],
+            "low_retention_scores": {},
+            "note": "no fact_lifecycle",
+        }
     ensure_retention_column(conn)
     cols = {r[1] for r in conn.execute("PRAGMA table_info(fact_lifecycle)")}
     pk = "memory_id" if "memory_id" in cols else "id"
     rows = conn.execute(f"SELECT * FROM fact_lifecycle").fetchall()
     col_names = [r[1] for r in conn.execute("PRAGMA table_info(fact_lifecycle)")]
     candidates = []
+    low_retention_scores: dict[str, float] = {}
     scored = 0
     has_updated = "updated_at" in cols
     for raw in rows:
@@ -135,12 +141,14 @@ def score_facts(conn: sqlite3.Connection, now: datetime | None = None) -> dict[s
                     "fact_text": str(row.get("fact_text") or "")[:200],
                 }
             )
+            low_retention_scores[str(fid)] = float(score)
     conn.commit()
     return {
         "ts": now.isoformat(),
         "scored": scored,
         "decay_threshold": DECAY_THRESHOLD,
         "decay_candidates": candidates,
+        "low_retention_scores": low_retention_scores,
         "n_decay": len(candidates),
     }
 

@@ -17,7 +17,7 @@ import random
 import sqlite3
 import sys
 import tempfile
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 _hermes_base = Path(os.environ.get("HERMES_HOME", str(Path.home() / ".hermes")))
@@ -102,6 +102,14 @@ def insert_row(db_path: Path, row: dict) -> int:
     try:
         conn.execute("PRAGMA journal_mode=WAL")
         _ensure_schema(conn)
+        threshold_ts = (datetime.now(timezone.utc) - timedelta(seconds=1500)).isoformat()
+        existing = conn.execute(
+            "SELECT id FROM anytime_eval_log WHERE probe_type=? AND ts > ? "
+            "ORDER BY id DESC LIMIT 1",
+            (row.get("probe_type"), threshold_ts),
+        ).fetchone()
+        if existing:
+            return int(existing[0])
         cur = conn.execute(
             "INSERT INTO anytime_eval_log "
             "(ts, probe_type, n_skills, n_above_threshold, quality_score) "

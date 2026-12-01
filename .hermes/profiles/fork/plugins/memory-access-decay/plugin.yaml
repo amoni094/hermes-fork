@@ -1,0 +1,9 @@
+name: memory-access-decay
+version: 1.0.0
+description: >-
+  on_session_end hook: reads memory-decay-report.json and logs
+  decay_candidates / low_retention_scores counts. Fail-open.
+provides_hooks: [on_session_end]
+hooks: [on_session_end]
+settings:
+  enabled: true
