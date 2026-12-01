@@ -428,3 +428,141 @@ def main(argv: list[str]) -> int:
 
 if __name__ == "__main__":
     sys.exit(main(sys.argv))
+
+
+# ── Task-spec extension: usage-frequency × privilege audit ────────────────────
+import argparse as _argparse
+from collections import defaultdict as _defaultdict
+
+_CONSTRAINTS_FILE = os.path.expanduser(
+    "~/.hermes/profiles/fork/cache/tool-constraints.json"
+)
+_CALIBRATION_LOG = os.path.expanduser(
+    "~/.hermes/profiles/fork/cache/calibration-log.jsonl"
+)
+_FREQ_REPORT = os.path.expanduser(
+    "~/.hermes/profiles/fork/cache/mcp-privilege-report.json"
+)
+
+_HIGH_PRIV_EXACT = {"write_file", "terminal", "patch", "web_extract"}
+_HIGH_PRIV_PREFIX = ("browser_",)
+
+_KNOWN_TOOLS = [
+    "read_file", "write_file", "terminal", "patch", "web_search",
+    "web_extract", "search_files", "execute_code", "vision_analyze",
+    "browser_navigate", "browser_click", "browser_snapshot",
+    "browser_type", "browser_scroll",
+]
+
+
+def _is_high_priv(tool_name: str) -> bool:
+    if tool_name in _HIGH_PRIV_EXACT:
+        return True
+    return any(tool_name.startswith(p) for p in _HIGH_PRIV_PREFIX)
+
+
+def _load_usage_counts(log_path: str) -> dict:
+    counts: dict = _defaultdict(int)
+    if not os.path.exists(log_path):
+        return dict(counts)
+    with open(log_path, encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                obj = json.loads(line)
+                tool = obj.get("tool_name")
+                if tool:
+                    counts[tool] += 1
+            except json.JSONDecodeError:
+                pass
+    return dict(counts)
+
+
+def _load_tools_from_constraints(path: str) -> list:
+    if not os.path.exists(path):
+        return []
+    with open(path, encoding="utf-8") as f:
+        data = json.load(f)
+    return [c["tool_name"] for c in data.get("constraints", [])]
+
+
+def run_freq_audit(
+    constraints_path: str = _CONSTRAINTS_FILE,
+    log_path: str = _CALIBRATION_LOG,
+    output_path: str = _FREQ_REPORT,
+) -> dict:
+    tools = _load_tools_from_constraints(constraints_path) or _KNOWN_TOOLS
+    usage = _load_usage_counts(log_path)
+    findings = []
+    n_flagged = 0
+    for tool in sorted(set(tools)):
+        count = usage.get(tool, 0)
+        hp = _is_high_priv(tool)
+        over_priv = hp and count < 3
+        if over_priv:
+            n_flagged += 1
+        findings.append({
+            "tool_name": tool,
+            "usage_count": count,
+            "high_privilege": hp,
+            "verdict": "OVER-PRIVILEGED" if over_priv else "OK",
+        })
+    result = {
+        "ts": datetime.now(timezone.utc).isoformat(),
+        "n_tools": len(findings),
+        "n_flagged": n_flagged,
+        "findings": findings,
+    }
+    os.makedirs(os.path.dirname(output_path) or ".", exist_ok=True)
+    with open(output_path, "w", encoding="utf-8") as f:
+        json.dump(result, f, indent=2)
+    print(f"[mcp-privilege-audit] {len(findings)} tools, {n_flagged} OVER-PRIVILEGED → {output_path}")
+    return result
+
+
+def _self_test_freq() -> None:
+    import tempfile
+    tools_input = [
+        {"tool_name": "read_file",        "n": 50},
+        {"tool_name": "write_file",       "n": 1},
+        {"tool_name": "terminal",         "n": 0},
+        {"tool_name": "web_search",       "n": 100},
+        {"tool_name": "browser_navigate", "n": 2},
+        {"tool_name": "patch",            "n": 5},
+    ]
+    with tempfile.TemporaryDirectory() as tmpdir:
+        cp = os.path.join(tmpdir, "tool-constraints.json")
+        lp = os.path.join(tmpdir, "calibration-log.jsonl")
+        op = os.path.join(tmpdir, "mcp-privilege-report.json")
+        with open(cp, "w") as f:
+            json.dump({"ts": "x", "constraints": [{"tool_name": t["tool_name"]} for t in tools_input]}, f)
+        with open(lp, "w") as f:
+            for t in tools_input:
+                for _ in range(t["n"]):
+                    f.write(json.dumps({"tool_name": t["tool_name"]}) + "\n")
+        result = run_freq_audit(cp, lp, op)
+        verdicts = {r["tool_name"]: r["verdict"] for r in result["findings"]}
+        assert verdicts["write_file"] == "OVER-PRIVILEGED"
+        assert verdicts["terminal"] == "OVER-PRIVILEGED"
+        assert verdicts["browser_navigate"] == "OVER-PRIVILEGED"
+        assert verdicts["patch"] == "OK"
+        assert verdicts["read_file"] == "OK"
+        assert result["n_flagged"] == 3
+    print("[mcp-privilege-audit] --self-test PASSED")
+
+
+if __name__ == "__mcp_freq_audit__":
+    # Alternate entry for freq-audit mode
+    _ap = _argparse.ArgumentParser()
+    _ap.add_argument("--self-test", action="store_true")
+    _ap.add_argument("--constraints", default=_CONSTRAINTS_FILE)
+    _ap.add_argument("--log", default=_CALIBRATION_LOG)
+    _ap.add_argument("--output", default=_FREQ_REPORT)
+    _args = _ap.parse_args()
+    if _args.self_test:
+        _self_test_freq()
+    else:
+        run_freq_audit(_args.constraints, _args.log, _args.output)
+        print("DONE")

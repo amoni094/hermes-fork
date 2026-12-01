@@ -1197,15 +1197,32 @@ def search_arxiv_html(query: str, max_results: int = 10) -> list[dict]:
 
 # ── Semantic Scholar API ───────────────────────────────────────────────────
 
+_S2_FAIL_STREAK = 0
+_S2_BREAKER_LIMIT = 3  # consecutive failed S2 queries before skipping S2 for the run
+
+
 def search_semantic_scholar(query: str, max_results: int = 5) -> list[dict]:
-    """Query S2 search API. Unauthenticated: 1 req/sec limit."""
+    """Query S2 search API. Unauthenticated: 1 req/sec limit.
+
+    Circuit breaker: S2 persistently 429s this IP; each query burned ~60s in
+    fetch() backoff and the full sweep exceeded the 2400s stage timeout.
+    After _S2_BREAKER_LIMIT consecutive failures, skip S2 for the rest of the run.
+    """
+    global _S2_FAIL_STREAK
+    if _S2_FAIL_STREAK >= _S2_BREAKER_LIMIT:
+        return []
     q = urllib.parse.quote(query)
     url = (f"https://api.semanticscholar.org/graph/v1/paper/search"
            f"?query={q}&limit={max_results}"
            f"&fields=title,externalIds,year,citationCount,influentialCitationCount")
-    text = fetch(url, timeout=15)
+    text = fetch(url, timeout=15, _max_retries=1)
     if not text:
+        _S2_FAIL_STREAK += 1
+        if _S2_FAIL_STREAK == _S2_BREAKER_LIMIT:
+            import sys as _s
+            print("[hermes-research-sweep] S2 circuit breaker open - skipping Semantic Scholar for this run", file=_s.stderr)
         return []
+    _S2_FAIL_STREAK = 0
     try:
         data = json.loads(text)
         papers = []

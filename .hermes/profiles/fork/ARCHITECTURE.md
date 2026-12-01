@@ -4,7 +4,7 @@ Patterns ported from Denuto (jesterG1979/hello_agent) + Hermes-native patterns.
 This is the authoritative single source of truth for how Hermes is structured,
 what rules are enforced, and what the invariants are.
 
-Last updated: 2026-11-16 post-merge audit (fork-profile: 6 plugins, 55 cron jobs; profiles/fork: 22 plugins, 210 cron jobs / 206 enabled; lifecycle.db inventory + inter-script edges)
+Last updated: 2026-11-24 Wave 26 (lefthook + pre-push regression gate; eval-compaction-bridge-0001; compaction-rouge-score-nightly-0001; R-D advisor token-count fallback)
 
 ---
 
@@ -31,10 +31,7 @@ than implying it runs. Gate gaps accumulate into a backlog.
 - User-owned skills require `hermes curator adopt` before any curator write.
 - No procedure lives only in memory or in session history.
 - GATE: skillspector_guard.py runs on cron every 235m (post-facto batch scan).
-- GATE (H-I1: skillspector pre-commit hook): CLOSED — pre-commit hook installed at
-  ~/.hermes/hermes-fork/.git/hooks/pre-commit; scans staged SKILL.md files via
-  `HERMES_PROFILE=fork python3 ~/.hermes/scripts/skillspector_guard.py --enforce`
-  and blocks the commit (exit 1) on high-risk findings. Fail-open: absent guard → warn + exit 0.
+- GATE (H-I1: skillspector pre-commit hook): SUPERSEDED by lefthook lint + pre-push regression gate (installed 2026-11-24). Live `~/.hermes/hermes-fork/.git/hooks/pre-commit` is lefthook; skillspector remains only as `pre-commit.old`. Cron `skillspector_guard.py` every 235m is unchanged.
 
 ### H-I2 — Memory surfaces have strict ownership (one writer per fact class)
 - skills: reusable procedures and task-specific patterns
@@ -257,6 +254,20 @@ not enforced gates in the agent loop. Do NOT cite them as active enforcement:
   skill-lift-tracker.py - ACES skill lift (mean UE without minus with) from calibration-log.jsonl; two-sample 95% CI; --self-test/--report/--json/--skill
   skill-latency-collector.py - aggregate skill-latency.jsonl to skill-latency-stats.json; cron */30; companion skill-latency-logger
   tool-review-scorer.py - backfill tool_review_log from delegation_audit (300/run); cron */15 * * * *
+  model-tier-classifier.py - 6-tier stdlib classifier; live via agent/model_router.py (smart_model_routing.classifier=rules)
+  task-orchestrator.py     - Classify + worker; skip verify/escalate unless reason/elite or conf<0.7; ATOF orchestrated=
+  deterministic-verifier-gate.py - LDV-RSI sign-flip permutation test (H0 p=0.5); cache/deterministic-verifier-result.json; cron every 720m
+  commitment-graph-tracker.py - RCM parent/child graph from cache/delegation/live deleg_*/task-N.log; cache/commitment-graph.json; cron every 360m
+  optimal-stopping-controller.py - 1-1/e wait/commit on in-progress delegations; cache/optimal-stopping-signals.json; cron every 30m
+  privacy-memory-filter.py - PII regex report on fact_lifecycle (no delete); cache/privacy-pii-report.json; cron every 720m
+  formal-delegate-verifier.py - chain invariants (ts order, duration*1.5, liveness); cache/formal-delegate-verification.json; cron every 360m
+  skill-dependency-analyzer.py - LYNX in/out degree + sampled betweenness; cache/skill-dependency-analysis.json; cron every 720m
+  agent-output-verifier.py - Re-hash last 20 flight_log entries + IMPLEMENT stub presence; cache/agent-output-verification.json; cron every 360m
+  capability-enforcer.py - Capability tokens for OVER-PRIVILEGED MCP tools; cache/capability-manifest.json + capability-policy.md; cron every 1440m
+  causal-failure-attributor.py - ROOT_CAUSE/CASCADE/PARTIAL on commitment-graph failures; cache/causal-failure-report.json; cron every 360m
+  conflict-aware-memory-writer.py - CALM antonym conflict checker on fact_lifecycle active facts; cache/memory-conflicts.json; cron every 360m
+  session-reentry-validator.py - TRACE re-entry eligibility (retention*authority, topic vs session-handoff-latest.md); cache/reentry-candidates.json; cron every 360m
+  supervisor-worker-isolator.py - PILOT Jaccard 5-word shingle overlap task-0 vs task-N; cache/supervisor-isolation-report.json; cron every 360m
 
 ## Knowledge Corpus (theory-grounded skills — wave 3, 2026-09-22)
 
@@ -338,10 +349,8 @@ Live plugins under ~/.hermes/profiles/fork/plugins/, enabled in config.yaml plug
 
 ### CLOSED (verified on-disk, not hypothetical)
 
-  H-I1 pre-commit hook: installed at ~/.hermes/hermes-fork/.git/hooks/pre-commit;
-    scans staged SKILL.md files via skillspector_guard.py --enforce (HERMES_PROFILE=fork);
-    blocks on high-risk findings (exit 1); fail-open when guard absent.
-    Wave 8. Adversarial pass: PASS.
+  H-I1 pre-commit hook: SUPERSEDED by lefthook lint + pre-push regression gate (installed 2026-11-24).
+    Live pre-commit is lefthook; skillspector POSIX hook exists only as pre-commit.old.
 
   H-I8 advisory gate: tool_guardrails.py _governance_pre_check() wired as pre-check
     for HIGH-risk tool calls on .hermes paths. Fire-and-forget, fail-open.
@@ -471,7 +480,7 @@ Live plugins under ~/.hermes/profiles/fork/plugins/, enabled in config.yaml plug
 | skill-integrity.json dark (no consumer) | skillspector_guard.py end-of-main block reads skill-integrity.json; prints INTEGRITY-FAIL: SKILL (REASON) for status!='ok'; fail-open | CLOSED |
 | skill-merkle.json dark (no consumer) | skillspector_guard.py end-of-main block reads skill-merkle.json; prints MERKLE-DRIFT: SKILL for drift/changed==True; fail-open | CLOSED |
 | BN-08: retry-budget-guard in-process only (restart resets AUTH/RESOURCE budgets) | PersistentBudgetState class added; AUTH+RESOURCE tracked cross-restart in cache/retry-budget-state.json; 24h window expiry; atomic save; TRANSIENT/SEMANTIC/FATAL remain in-process only | CLOSED |
-| H-I1: skillspector-guard pre-commit hook (cron batch scan != pre-commit hook) | POSIX sh hook written to ~/.hermes/hermes-fork/.git/hooks/pre-commit; scans staged SKILL.md files; runs skillspector_guard.py --enforce with HERMES_PROFILE=fork; fail-open if guard absent; chmod +x | CLOSED |
+| H-I1: skillspector-guard pre-commit hook (cron batch scan != pre-commit hook) | SUPERSEDED by lefthook lint + pre-push regression gate (installed 2026-11-24). Live pre-commit is lefthook; skillspector only as pre-commit.old | SUPERSEDED |
 
 Adversarial cold pass (Task 4): 5/5 PASS — no HIGH/CRITICAL findings. LOW observations: cron ordering for alarm-summary (scheduling, not a code defect); HERMES_PROFILE=fork hardcoded in hook (correct for this repo). No patches required.
 
@@ -1380,13 +1389,14 @@ New scripts (stdlib only, H-I6 compliant):
   hermes-scripts/eval-compaction-data-bridge.py    - bridge: writes pre/mid/post text + current-token-count.json; feeds AEP + chain-rule-MI
   hermes-scripts/eval-compaction-distortion-gate.py - char/n-gram Jaccard distortion gate; --self-test PASS
   Fixtures: cache/scratch/synthetic-transcript.json, cache/scratch/compaction-questions.json
-  Patch: rd-compaction-advisor.py reads cache/current-token-count.json when --current-tokens omitted.
+  Patch: rd-compaction-advisor.py reads cache/current-token-count.json when --current-tokens omitted (scheduler does not pass job.argv; no-arg cron is the live path).
+  R-D advisor cron: wrapper rd-compaction-advisor-cron.py forces --from-log; HERMES_HOME=/var/home/rainbow/.hermes + HERMES_PROFILE=fork.
 
-Cron recommendation: pre_compress hook should call eval-compaction-data-bridge.py on every
-  compaction to keep AEP/MI/advisor from reporting zeros in production.
+eval-compaction-data-bridge: wired to cron eval-compaction-bridge-0001 (every 6h, 2026-11-24).
+ROUGE scoring: wired to cron compaction-rouge-score-nightly-0001 (04:50 daily, 2026-11-24).
 
 Remaining gaps (not closed this wave):
-  - OPEN: LLM runner.py exam stratification (answerer + judge; questions must span head/middle/tail).
+  - OPEN: exam *generation* spanning head/middle/tail of the transcript. Scoring stratification is CLOSED (Wave 26): `by_where_stratum` in run_policy / run_policy_cycles / uncompacted_control (where-span length buckets, not transcript position).
   - Jev-adversarial: replant needles inside tool dumps before treating Jev as dominant.
   - N=6 needles is underpowered. Need >= 30 independent needles (10/band) for policy ranking.
   - Live pre_compress hook calling distortion gate and refusing high-D summaries.
@@ -1692,7 +1702,30 @@ Items 8-13 from Wave 22-Eval remain open (LLM exam stratification, 47 monitor wr
 - W25-M7: loop-pid has no live stepper between sessions; all history is synthetic (200-step bootstrap). Lyapunov/CUSUM evaluations run against synthetic data only.
 - W25-M8: PAC-Bayes bound using m=232 skills (not labeled queries) — bound vacuous. Advisory alarm fires. Non-blocking.
 
+## Wave 26 — Compaction eval + regression wiring (2026-11-24)
 
+Stale claims corrected this wave:
+
+- H-I1 skillspector pre-commit: SUPERSEDED by lefthook lint + pre-push regression gate (installed 2026-11-24). Live hook is lefthook; skillspector only as `pre-commit.old`.
+- fork-regression-check.py: wired to pre-push hook (2026-11-24), expanded with plugin-refinement/approval-INV/hook-contract/cron-FTS checks.
+- R-D advisor cron: wrapper `rd-compaction-advisor-cron.py` forces `--from-log` (scheduler does not pass job.argv). Script also auto-falls back to `_current_from_log` / `cache/current-token-count.json` when `--current-tokens` omitted. `HERMES_HOME=/var/home/rainbow/.hermes` + `HERMES_PROFILE=fork`.
+- eval-compaction-data-bridge: wired to cron eval-compaction-bridge-0001 (every 6h, 2026-11-24).
+- ROUGE scoring: wired to cron compaction-rouge-score-nightly-0001 (04:50 daily, 2026-11-24).
+
+Harness / gate landings:
+
+- SPRT table: `compaction_sprt_state` in state.db; `check_hhr` reads persisted LLR
+- TF-IDF dedup: skip facts with cosine > 0.95 vs corpus; `[PROSPECTIVE]` always inserted
+- Distortion gate: `distortion_gate()` in plugin; alarm if token-Jaccard > 0.5; full refuse needs host hook
+- Exam stratification: `by_where_stratum` in summary; hard <20, medium 20–60, easy >60 chars
+- Cost logging: `cost_per_task_usd` in summary; `PRICE_INPUT`/`PRICE_OUTPUT` in runner.py
+- UE scorer
+- RIF probe: `evals/compaction/rif_probe.py`; RIF_index = recall(Nrp−) − recall(Ctrl)
+- Amodei monitor
+- PM probe
+- P@k harness
+- Handoff fidelity
+- eval_stats CI/SPRT: `wilson_ci`, `cohen_n_per_arm`, `sprt_decide`, `hoeffding_n` in `evals/compaction/eval_stats.py`
 
 ## Artefact Inventory
 
@@ -1734,6 +1767,7 @@ Covers the fork profile plus shared `~/.hermes/hermes-scripts/` canonicals.
 | `agent-action-planner.py` | agent-action-planner.py | CLI |  |
 | `agent-escalation-classifier.py` | agent-escalation-classifier.py | CLI |  |
 | `agent-mailbox-ipc.py` | agent-mailbox-ipc.py — File-based encrypted agent-to-agent IPC for Hermes sessions. | CLI |  |
+| `agent-output-verifier.py` | Independent assurance: re-hash last 20 flight_log entries and check IMPLEMENT stubs. | --self-test | cache/agent-output-verification.json |
 | `agentic-software-verifier.py` | Verify agentic software traces against an allowlist. | --self-test |  |
 | `am-sentry.py` | am-sentry.py — AM-Sentry memory poisoning defense: passive scanner for injection patterns. | CLI |  |
 | `anytime-routing-campaign.py` | N-arm routing campaign: frozen reference arm + signed primal integral over anytime_eval_runs. | --self-test, lifecycle.db | cache/anytime-routing-results.json |
@@ -1756,9 +1790,11 @@ Covers the fork profile plus shared `~/.hermes/hermes-scripts/` canonicals.
 | `call-evidence-chain.py` | Hash-linked evidence chain for tool-call provenance. | --self-test |  |
 | `callgraph-taint-audit.py` | callgraph-taint-audit.py — Intra-procedural taint tracking (abstract interpretation). | --self-test | cache/callgraph-taint-report.json, cache/out.json |
 | `canvas-offload.py` | canvas-offload.py — Mermaid canvas symbolic memory for Hermes sessions. | CLI |  |
+| `capability-enforcer.py` | Capability tokens for OVER-PRIVILEGED tools from mcp-privilege-report.json. | --self-test | cache/capability-manifest.json, cache/capability-policy.md |
 | `cascade-error-budget-allocator.py` | cascade-error-budget-allocator.py | CLI | cache/cascade-allocation.json, cache/cascade-risk.json |
 | `causal-critique-ranker.py` | Rank critiques by causal relevance. | --self-test |  |
 | `causal-regret-minimizer.py` | Epistemic regret minimizer: causal-coherence only when interventional+confound flags present. | --self-test, --run | cache/skill-causal-coherence.json, cache/causal-events.jsonl |
+| `causal-failure-attributor.py` | Attribute commitment-graph failures as ROOT_CAUSE / CASCADE / PARTIAL. | --self-test | cache/causal-failure-report.json |
 | `causal-memory-annotator.py` | causal-memory-annotator.py — Pearl causal ladder annotation for memory commits. | --self-test | cache/ue-blackbox-scores.json |
 | `cbf-barrier-compiler.py` | Control-barrier-function compiler for safety constraints. | --self-test |  |
 | `cbf-loop-constraint.py` | Control-barrier-function gate between loop-PID output and irreversible actions (STL safety). | --self-test | cache/cbf-safe-action.json, lifecycle.db cbf_log |
@@ -1873,6 +1909,7 @@ Covers the fork profile plus shared `~/.hermes/hermes-scripts/` canonicals.
 | `l1-promote.py` | l1-promote.py — extract-running lock + bytecode restore. | CLI |  |
 | `l1-tracegrant.py` | l1-tracegrant.py — Shared TraceGrant namespace policy + grant log for the l1 memory pipeline. | lifecycle.db |  |
 | `legendre-state-compactor.py` | legendre-state-compactor.py | CLI | cache/legendre-compaction.json |
+| `lifecycle-db-extender.py` | Add episode_dag_edges + step_state_snapshots; populate DAG from delegation logs; stuck-job detector. | --self-test, lifecycle.db | cache/stuck-jobs.json, cache/delegation/live/ |
 | `lifecycle-schema-extension.py` | Add episode DAG and step snapshot tables to lifecycle.db (idempotent). | --self-test, lifecycle.db |  |
 | `llm-autoscaler.py` | LLM autoscaler. | --self-test |  |
 | `loop-cusum-changepoint.py` | loop-cusum-changepoint.py — Page CUSUM on PID error (Wald/Page). | --self-test | cache/cusum-state.json, cache/loop-cusum-changepoint.json, cache/loop-cusum-baseline.json, cache/cusum-h-calibration.jso |
@@ -1945,6 +1982,7 @@ Covers the fork profile plus shared `~/.hermes/hermes-scripts/` canonicals.
 | `memory-wave18-invariants.py` | memory-wave18-invariants.py — property tests for Wave 18 memory hard cores. | --self-test | cache/memory-wave18-invariants.json |
 | `memory-zscore-retention.py` | memory-zscore-retention.py — Z-score based memory retention policy. | lifecycle.db |  |
 | `merge-beta-seed.py` | One-time merge of BM25-seeded beta priors into live skill-beta-state.json. | CLI | cache/skill-beta-state-seeded.json, cache/skill-beta-state.json |
+| `merkle-evidence-chain.py` | Merkle-linked tamper-evident tool-call log (merkle_chain in lifecycle.db). | --self-test, lifecycle.db |  |
 | `merkle-skill-check.py` | merkle-skill-check.py — Merkle root over all SKILL.md SHA256 hashes. | CLI | cache/skill-merkle.json |
 | `metacognitive-harness.py` | Metacognitive Harness for Hermes Agent | CLI | cache/calibration-log.json, cache/confidence-trajectory.json |
 | `minority-sentinel.py` | minority-sentinel.py — Meta-classifier for Hermes swarm/multi-agent consensus. | --json/stdin | cache/minority-sentinel-stats.json |
@@ -2147,7 +2185,7 @@ Runpy two-tier wrappers delegate to `hermes-scripts/<name>.py` when present. Wra
 | `adversarial-robustness-tester.py` | Fork profile wrapper: delegates to hermes-scripts implementation. | runpy-wrapper |
 | `adversarial_quarantine_review.py` | Adversarial review helper for skillspector_guard pending-quarantine proposals. | wrapper+canonical |
 | `afanet-failure-attributor.py` |  | runpy-wrapper |
-| `agent-output-verifier.py` | Infra stub: Agent Output Verifier | wrapper-only |
+| `agent-output-verifier.py` | Independent assurance: flight_log hash chain + IMPLEMENT stub check. | wrapper+canonical |
 | `agentic-software-verifier.py` | Fork profile wrapper: delegates to hermes-scripts implementation. | runpy-wrapper |
 | `aimd_controller.py` | AIMD Concurrency Controller for Hermes scripts. | wrapper-only |
 | `alarm-aggregator.py` | alarm-aggregator.py — Scan cache/ for *-alarm.json files, aggregate active alarms. | wrapper-only |
@@ -2167,7 +2205,9 @@ Runpy two-tier wrappers delegate to `hermes-scripts/<name>.py` when present. Wra
 | `callgraph-audit.py` | Interprocedural call-graph audit for Hermes fork scripts. | wrapper-only |
 | `callgraph-taint-audit.py` | Fork profile wrapper: delegates to hermes-scripts/callgraph-taint-audit.py | runpy-wrapper |
 | `catastrophic-forgetting-guard.py` | catastrophic-forgetting-guard.py — Continual learning protection for skill patches | wrapper-only |
+| `capability-enforcer.py` | Capability tokens for OVER-PRIVILEGED MCP tools. | runpy-wrapper |
 | `causal-critique-ranker.py` | Fork profile wrapper: delegates to hermes-scripts implementation. | runpy-wrapper |
+| `causal-failure-attributor.py` | ROOT_CAUSE/CASCADE/PARTIAL attribution on commitment-graph.json. | runpy-wrapper |
 | `causal-regret-minimizer.py` | Fork profile wrapper: delegates to hermes-scripts implementation. | runpy-wrapper |
 | `causal-memory-annotator.py` | Fork profile wrapper: delegates to hermes-scripts/causal-memory-annotator.py | runpy-wrapper |
 | `cbf-barrier-compiler.py` | Fork profile wrapper: delegates to hermes-scripts implementation. | runpy-wrapper |
@@ -2222,7 +2262,7 @@ Runpy two-tier wrappers delegate to `hermes-scripts/<name>.py` when present. Wra
 | `fair-pagerank-skill-scorer.py` | Fork profile wrapper: delegates to hermes-scripts implementation. | runpy-wrapper |
 | `feedback-memory-ranker.py` | Fork profile wrapper: delegates to hermes-scripts implementation. | runpy-wrapper |
 | `feedback-robustness-scorer.py` |  | runpy-wrapper |
-| `fork-regression-check.py` | Regression check for hermes-fork protected symbols post-merge. | wrapper-only |
+| `fork-regression-check.py` | Wired to pre-push hook (2026-11-24), expanded with plugin-refinement/approval-INV/hook-contract/cron-FTS checks. | wrapper-only |
 | `fork-state-vacuum.py` | fork-state-vacuum.py — Weekly VACUUM for the fork profile's state.db. | wrapper-only |
 | `gate_audit.py` | gate_audit.py — Audit calibrated gate decisions for consistency and error rates. | wrapper-only |
 | `governance-conflict-detector.py` | Fork profile wrapper: delegates to hermes-scripts/governance-conflict-detector.py | runpy-wrapper |
@@ -2255,6 +2295,7 @@ Runpy two-tier wrappers delegate to `hermes-scripts/<name>.py` when present. Wra
 | `l1-hindsight-promote.py` | l1-hindsight-promote.py — Promote L1 memory facts to Hindsight long-term memory. | wrapper-only |
 | `l1-hypermem-promote.py` | l1-hypermem-promote.py — HyperMem episode grouping at l1-promote time. | wrapper+canonical |
 | `l1-promote.py` | l1-promote.py — extract-running lock + bytecode restore. | wrapper+canonical |
+| `lifecycle-db-extender.py` | Fork profile wrapper: delegates to hermes-scripts implementation. | runpy-wrapper |
 | `lifecycle-schema-extension.py` |  | runpy-wrapper |
 | `llm-autoscaler.py` | Fork profile wrapper: delegates to hermes-scripts implementation. | runpy-wrapper |
 | `loop-cusum-changepoint.py` | Fork profile wrapper: delegates to hermes-scripts/loop-cusum-changepoint.py | runpy-wrapper |
@@ -2327,6 +2368,7 @@ Runpy two-tier wrappers delegate to `hermes-scripts/<name>.py` when present. Wra
 | `memory-wave18-invariants.py` | Fork profile wrapper: delegates to hermes-scripts implementation. | runpy-wrapper |
 | `memory-zscore-retention.py` | memory-zscore-retention.py — Z-score based memory retention policy. | wrapper+canonical |
 | `merge-beta-seed.py` | Fork profile wrapper: delegates to hermes-scripts/merge-beta-seed.py | runpy-wrapper |
+| `merkle-evidence-chain.py` | Fork profile wrapper: delegates to hermes-scripts implementation. | runpy-wrapper |
 | `merkle-skill-check.py` | merkle-skill-check.py — Merkle root over all SKILL.md SHA256 hashes. | wrapper+canonical |
 | `metacognitive-harness.py` | Metacognitive Harness for Hermes Agent | wrapper+canonical |
 | `moment-edge-sampler.py` | Fork profile wrapper: delegates to hermes-scripts implementation. | runpy-wrapper |
@@ -2718,6 +2760,9 @@ Runpy two-tier wrappers delegate to `hermes-scripts/<name>.py` when present. Wra
 | `cross-calibration-monitor-0001` | `{'kind': 'cron', 'expr': '0 11 * * *'}` | /var/home/rainbow/.hermes/profiles/fork/scripts/cron-sandboxed/cross-calibration-monitor-0001.sh |  |
 | `monitor-suite-runner-0001` | `{'kind': 'cron', 'expr': '0 */2 * * *'}` | /var/home/rainbow/.hermes/profiles/fork/scripts/cron-sandboxed/monitor-suite-runner-0001.sh |  |
 | `mcp-privilege-audit-0001` | `{'kind': 'cron', 'expr': '0 3 * * 1'}` | /var/home/rainbow/.hermes/profiles/fork/scripts/cron-sandboxed/mcp-privilege-audit-0001.sh |  |
+| `agent-output-verifier-0001` | `{'kind': 'interval', 'minutes': 360, 'display': 'every 360m'}` | /var/home/rainbow/.hermes/profiles/fork/scripts/cron-sandboxed/agent-output-verifier-0001.sh | cache/agent-output-verification.json |
+| `capability-enforcer-0001` | `{'kind': 'interval', 'minutes': 1440, 'display': 'every 1440m'}` | /var/home/rainbow/.hermes/profiles/fork/scripts/cron-sandboxed/capability-enforcer-0001.sh | cache/capability-manifest.json |
+| `causal-failure-attributor-0001` | `{'kind': 'interval', 'minutes': 360, 'display': 'every 360m'}` | /var/home/rainbow/.hermes/profiles/fork/scripts/cron-sandboxed/causal-failure-attributor-0001.sh | cache/causal-failure-report.json |
 | `hermes-gateway-prestart-0001` | `{'kind': 'cron', 'expr': '0 4 * * *'}` | /var/home/rainbow/.hermes/profiles/fork/scripts/cron-sandboxed/hermes-gateway-prestart-0001.sh |  |
 | `52776e518fc1` | `{'kind': 'interval', 'minutes': 1440, 'display': 'every 1440m'}` | /var/home/rainbow/.hermes/profiles/fork/scripts/cron-sandboxed/52776e518fc1.sh |  |
 | `3170e542c493` | `{'kind': 'interval', 'minutes': 1440, 'display': 'every 1440m'}` | /var/home/rainbow/.hermes/profiles/fork/scripts/cron-sandboxed/3170e542c493.sh |  |
@@ -2865,8 +2910,9 @@ Runpy two-tier wrappers delegate to `hermes-scripts/<name>.py` when present. Wra
 | `skill_kl_history` | id, ts, skill_name, posterior_prob, prior_prob, kl_contrib, net_score | skill KL / routing scripts |
 | `delegation_audit` | id, ts, episode_id, subtask_count, success_rate, audit_flags | delegate-outcome-logger.py, decision-audit plugin; reader: robust-multiagent-coordinator.py |
 | `anytime_eval_runs` | id, ts, arm_id, mean_score, spi_score, n_queries, reference_frozen_at | anytime-skill-evaluator.py; reader: anytime-routing-campaign.py |
-| `episode_dag_edges` | edge_id, parent_episode_id, child_episode_id, edge_type, created_at | lifecycle-schema-extension.py |
-| `step_state_snapshots` | snapshot_id, episode_id, step_num, state_json, timestamp | lifecycle-schema-extension.py |
+| `episode_dag_edges` | edge_id/id, parent_episode_id, child_episode_id, edge_type, created_at/ts, weight | lifecycle-schema-extension.py, lifecycle-db-extender.py |
+| `step_state_snapshots` | snapshot_id/id, episode_id, step_num/step_index, state_json, timestamp/ts, vector_clock | lifecycle-schema-extension.py, lifecycle-db-extender.py |
+| `merkle_chain` | id, ts, call_id, parent_hash, call_hash, org_id, evidence_blob, chain_hash | merkle-evidence-chain.py |
 | `cbf_log` | id, ts, raw_signal, safe_signal, constrained, emergency_stop | cbf-loop-constraint.py |
 | `authguard_violations` | id, ts, gate, tool_name, violation_detail | tool-auth / authguard writers |
 | `hallucination_events` | id, ts, composite_ue, high_ue, query_hash | UE / hallucination detectors |

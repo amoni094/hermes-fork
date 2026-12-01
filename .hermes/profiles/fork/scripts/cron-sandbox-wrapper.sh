@@ -196,6 +196,10 @@ _add_bind /usr true
 _add_bind /lib true
 _add_bind /lib64 true
 _add_bind "$HOME/.local/bin" true
+# Monthly-audit 2026-12: user-site packages (numpy etc.) are in the policy
+# read_only list but were never bind-mounted -> ModuleNotFoundError numpy in sandbox.
+_add_bind "$HOME/.local/lib/python3.14/site-packages" true
+_add_bind "$HOME/.local/lib/python3.15/site-packages" true
 # W7-H1: always bind the unwrapped canonical scripts dir. When HERMES_HOME
 # is a profile root (…/profiles/fork), $HERMES_HOME/hermes-scripts does not
 # exist and fork wrappers cannot runpy the canonical scripts.
