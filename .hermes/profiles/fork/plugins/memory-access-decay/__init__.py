@@ -15,7 +15,7 @@ _REPORT = Path(
 )
 
 
-def on_session_end(**_kwargs):
+def on_session_finalize(**_kwargs):
     try:
         if not _REPORT.is_file():
             return None
@@ -38,6 +38,6 @@ def register(ctx):
     try:
         if not ctx.get_config("enabled", True):
             return
-        ctx.register_hook("on_session_end", on_session_end)
+        ctx.register_hook("on_session_finalize", on_session_finalize)
     except Exception as exc:
         logger.debug("memory-access-decay register fail-open: %s", exc)

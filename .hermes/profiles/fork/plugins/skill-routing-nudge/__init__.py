@@ -89,6 +89,7 @@ def _load_index_with_tfidf() -> tuple[list[dict], dict] | None:
         data = json.loads(graph_path.read_text(encoding='utf-8'))
         nodes = data.get('nodes') or []
         synthetic_skills: list[dict] = []
+        node_strings: list[str] = []
         for node in nodes:
             if isinstance(node, dict):
                 node_str = str(node.get('name') or node.get('id') or '')
@@ -96,10 +97,29 @@ def _load_index_with_tfidf() -> tuple[list[dict], dict] | None:
                 node_str = str(node)
             if not node_str:
                 continue
-            synthetic_skills.append(
-                {'name': node_str, 'description': node_str, 'tfidf': {}}
-            )
-        return (synthetic_skills, {})
+            node_strings.append(node_str)
+        # Build a simple IDF from node token frequencies so BM25 scores are non-zero
+        import math as _math
+        from collections import Counter as _Counter
+        df: dict[str, int] = _Counter()
+        all_tokens: list[list[str]] = []
+        for ns in node_strings:
+            toks = _tokenize(ns)
+            all_tokens.append(toks)
+            df.update(set(toks))
+        N = max(len(node_strings), 1)
+        idf_map: dict[str, float] = {
+            t: _math.log((N + 1) / (cnt + 1)) + 1.0 for t, cnt in df.items()
+        }
+        for ns, toks in zip(node_strings, all_tokens):
+            tf: dict[str, float] = {}
+            for t in toks:
+                tf[t] = tf.get(t, 0.0) + 1.0
+            vec = {t: (f / len(toks)) * idf_map.get(t, 1.0) for t, f in tf.items()} if toks else {}
+            norm = _math.sqrt(sum(v * v for v in vec.values())) or 1.0
+            vec = {t: v / norm for t, v in vec.items()}
+            synthetic_skills.append({'name': ns, 'description': ns, 'tfidf': vec})
+        return (synthetic_skills, idf_map)
     except Exception:
         return None
 

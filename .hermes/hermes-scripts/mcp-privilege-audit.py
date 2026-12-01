@@ -434,12 +434,12 @@ def audit(config_path: Path, workspace: Path, report_path: Path) -> int:
     except Exception:
         pass
     try:
-        _json_path = Path(os.environ.get("HERMES_HOME", str(Path.home() / ".hermes"))) / "cache" / "mcp-privilege-report.json"
+        _json_path = _hermes_root_mca / "cache" / "mcp-privilege-report.json"
         _json_path.parent.mkdir(parents=True, exist_ok=True)
         _payload = {
             "ts": datetime.now(timezone.utc).isoformat(),
             "n_tools": total_tools,
-            "n_flagged": total_flags,
+            "n_flagged": sum(1 for f in findings_list if f.get("verdict") == "OVER-PRIVILEGED"),
             "findings": findings_list,
         }
         _tmp_json = _json_path.with_name(_json_path.name + ".tmp")
