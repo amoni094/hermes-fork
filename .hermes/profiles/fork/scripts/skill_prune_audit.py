@@ -38,15 +38,24 @@ import sys
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
 
-# OT utilities (shared; OT-4)
+# OT utilities (shared; OT-4). Optional: ot_utils imports numpy, which is
+# unavailable in the cron sandbox. Fall back to bag-of-words heuristics.
 _OT_UTILS_PATH = Path(__file__).parent / "ot_utils.py"
+_ot_utils = None  # type: ignore[assignment]
 if _OT_UTILS_PATH.exists():
-    import importlib.util as _ilu
-    _spec = _ilu.spec_from_file_location("ot_utils", _OT_UTILS_PATH)
-    _ot_utils = _ilu.module_from_spec(_spec)  # type: ignore[arg-type]
-    _spec.loader.exec_module(_ot_utils)  # type: ignore[union-attr]
-else:
-    _ot_utils = None  # type: ignore[assignment]
+    try:
+        import importlib.util as _ilu
+        _spec = _ilu.spec_from_file_location("ot_utils", _OT_UTILS_PATH)
+        _ot_mod = _ilu.module_from_spec(_spec)  # type: ignore[arg-type]
+        _spec.loader.exec_module(_ot_mod)  # type: ignore[union-attr]
+        _ot_utils = _ot_mod
+    except Exception as _ot_err:
+        print(
+            f"[skill_prune_audit] ot_utils unavailable ({type(_ot_err).__name__}: {_ot_err}); "
+            "using heuristic fallback",
+            file=sys.stderr,
+        )
+        _ot_utils = None  # type: ignore[assignment]
 
 HERMES_HOME = Path(os.environ.get("HERMES_HOME", str(Path.home() / ".hermes")))
 SKILLS_DIR = HERMES_HOME / "skills"
