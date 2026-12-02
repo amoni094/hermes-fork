@@ -73,3 +73,20 @@ def _stub_owning_home_root(monkeypatch):
         monkeypatch.setattr(_pm_env, "owning_home_root", lambda _root: None)
     except (ImportError, AttributeError):
         pass
+
+
+@pytest.fixture
+def fake_pool_store(monkeypatch):
+    """Stand in for ``~/.hermes/auth.json`` so separate CredentialPool instances (separate processes in
+    production) see each other's persisted writes without touching the real filesystem."""
+    store: dict[str, list] = {}
+
+    def _write(provider, entries, *, removed_ids=None, status_cleared_ids=None, token_bases=None):
+        store[provider] = list(entries)
+
+    def _read(provider=None):
+        return dict(store) if provider is None else list(store.get(provider, []))
+
+    monkeypatch.setattr("agent.credential_pool.write_credential_pool", _write)
+    monkeypatch.setattr("agent.credential_pool.read_credential_pool", _read)
+    return store

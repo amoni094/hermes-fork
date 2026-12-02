@@ -80,12 +80,34 @@ Diagnostic script: ~/.hermes/scripts/hindsight-ensure.sh (useful for non-session
 - Use `/branch` before risky experiments (dangerous refactors, alternate strategies) — like git for cognition, keep/discard after.
 - These replace the impulse to kill-and-restart; prefer steering over interruption.
 
+## Repository layout (upstream)
+
+```
+hermes-agent/
+├── run_agent.py          # AIAgent facade; the turn loop lives in agent/turn_*.py
+├── cli.py                # HermesCLI (REPL, slash dispatch) + hermes_cli/cli_*_mixin.py
+├── persistence/          # storage interface and its sqlite/ backend
+├── hermes_constants.py   # get_hermes_home(), display_hermes_home() — profile-aware paths
+├── scripts/              # check, run_tests.sh, code_health/, ci/
+├── evals/                # live-model A/B and probe harnesses
+└── website/              # Docusaurus docs (developer-guide/ holds the long-form area docs)
+```
+
 ## Cron and watchdogs
 
 - Keep a compact human-readable note of each job's purpose, schedule, delivery mode, and expected output.
 - On this CLI, local cron jobs do not message this terminal session; do not assume `deliver: origin` semantics from messaging platforms apply here.
 - If a bridge or watchdog is optional and unhealthy, either fix it fully or document it as intentionally dormant.
 - Keep WhatsApp disconnected unless the user explicitly asks to reconnect or remediate it.
+
+A topic that outgrows its file becomes a folder: `<stem>/__init__.py` is the **facade** (its
+docstring names each module's job, `__all__` is the surface, PEP 562 `__getattr__` only for a
+measured startup cost or import hazard it names; no behaviour; `tools/connectors/` is the model),
+`<stem>/<topic>.py` holds the code. Flat `<stem>_<topic>.py` siblings (`gateway/run.py`,
+`cron/scheduler.py`) stay until touched; add none unless an area AGENTS.md still prescribes one
+(`tui_gateway` RPC methods, `tools/` backends). A family folder keeps its ABC/Protocol, one module
+per variant and a name → variant table (`terminal_backends/`, its table still in
+`backends.py`). Tool folders register from `tool.py`; tests mirror folders.
 
 ## Red lines
 
@@ -155,4 +177,26 @@ Diagnostic script: ~/.hermes/scripts/hindsight-ensure.sh (useful for non-session
   findings and abstain. Do not loop hoping for a different result.
 - Never retry a tool call more than once with identical arguments expecting a different
   outcome — record the failure and escalate or stop.
+
+## Area docs (upstream)
+
+| Area | Read | Covers |
+|---|---|---|
+| `run_agent.py`, `agent/` | `agent/AGENTS.md` | turn phases, message-flow invariants, compression, model/aux resolution, i18n |
+| `cli.py`, `hermes_cli/` | `hermes_cli/AGENTS.md` | CLI mixins, slash registry, config system, skins, `hermes update`, profiles / multiplex |
+| `gateway/` | `gateway/AGENTS.md` | adapters, message guards, streaming, notifications, token locks, § Profile scope |
+| `plugins/platforms/` new adapter | `gateway/platforms/ADDING_A_PLATFORM.md` | step-by-step adapter guide |
+| `tools/` | `tools/AGENTS.md` | adding tools, registry, toolsets, delegation, session-scoped surface tools |
+| `plugins/`, `hermes_cli/plugins*.py` | `plugins/AGENTS.md` | plugin kinds, native compat contract, in-tree policy, boundary lint |
+| `plugin-catalog/` | `plugin-catalog/README.md` | catalog admission rules (mirrored in the developer guide; keep identical) |
+| `tui_gateway/`, `ui-tui/` | `tui_gateway/AGENTS.md` | process model, JSON-RPC transport, slash flow |
+| `web/`, `hermes_cli/web_routers/` | `web/AGENTS.md` | dashboard embeds the real TUI |
+| `apps/desktop/` | `apps/desktop/AGENTS.md`, `apps/desktop/src/AGENTS.md` | state authority, gateway backend contract, slash palette, Bot Mode |
+| `skills/`, `optional-skills/`, `agent/curator*.py` | `skills/AGENTS.md` | frontmatter, authoring standards, curator |
+| `cron/`, kanban | `cron/AGENTS.md` | scheduler invariants, job fields, kanban dispatcher |
+| `tests/` | `tests/AGENTS.md` | runner, placement, OS markers, `wine2e`, banned test shapes |
+| `pm/`, `pyproject.toml` | `pm/AGENTS.md` | pinning policy, PM-owned environments, release-age rule |
+| `hermes_platform/` | `hermes_platform/AGENTS.md` | host facts, resolvers |
+| `acp_adapter/` | `website/docs/developer-guide/acp-internals.md` | ACP server for editors |
+| `providers/` | `providers/README.md` | `ProviderProfile` registry and ABC |
 
