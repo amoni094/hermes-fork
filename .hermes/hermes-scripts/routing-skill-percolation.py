@@ -125,7 +125,7 @@ def compute(index):
     md = (sum(len(v) for v in adj.values()) / n) if n else 0.0
     reason = 'ok'
     alarm = False
-    if gf < 0.5:
+    if gf < 0.3:  # <0.3 at J>=0.15 is actionably sparse; 0.3-0.5 is expected for diverse skill sets
         reason, alarm = 'FRAGMENTED', True
     elif abs(gf - 1.0) < 1e-12 and md > 3.0 * math.log(max(n, 2)):
         reason, alarm = 'CLIQUE', True
