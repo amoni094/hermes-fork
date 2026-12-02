@@ -260,6 +260,9 @@ class MicroCompactionMixin:
             )
             return None
 
+        if not getattr(response, 'choices', None):
+            logger.warning('micro-compact: empty choices, skipping')
+            return None
         message = response.choices[0].message
         content = message.get("content") if isinstance(message, dict) else getattr(message, "content", message)
         content = (content if isinstance(content, str) else str(content) if content else "").strip()
@@ -586,11 +589,9 @@ class MicroCompactionMixin:
             # commit. Same disposition as a stale generation — nothing written, the pass is discarded.
             logger.info("Micro-compaction commit skipped, %s", exc)
             return False
-        except Exception:
-            logger.info(
-                "Micro-compaction DB sync failed — resume will double-load "
-                "compacted messages until the next batch compression"
-            )
+        except Exception as exc:
+            logger.error("micro-compact DB sync failed: %s", exc, exc_info=True)
+            return False
         return True
 
     def _splice_micro_compact_result(

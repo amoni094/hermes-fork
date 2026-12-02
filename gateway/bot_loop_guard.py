@@ -109,6 +109,7 @@ def load_settings() -> BotLoopGuardSettings:
 
         return settings_from_config(load_config_readonly())
     except Exception:
+        logger.warning("bot_loop_guard: failed to load settings from config, using defaults", exc_info=True)
         return BotLoopGuardSettings()
 
 
@@ -119,8 +120,8 @@ def is_self_response(text: str, session_last_response: str) -> bool:
     """Return True when *text* looks like a verbatim echo of the session's own last response.
 
     Compares the first ``_SELF_RESPONSE_FINGERPRINT_LEN`` characters of both strings after
-    stripping leading/trailing whitespace. A short last response (< 20 chars) is considered
-    too ambiguous to fingerprint and always returns False.
+    stripping leading/trailing whitespace. Only a truly empty needle (after strip) returns False;
+    short acknowledgement replies (\"OK.\", \"Done.\", \"✓\") are fingerprinted normally (P4-M5).
     """
     if not text or not session_last_response:
         return False

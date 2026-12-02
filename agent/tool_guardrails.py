@@ -21,6 +21,7 @@ from collections import deque
 from dataclasses import asdict, dataclass, field, fields
 from typing import Any, Mapping
 
+from hermes_constants import get_hermes_home
 from utils import safe_json_loads
 from tools.results import (
     GUARDRAIL_REFUSAL_KEY, shape_failure_error, file_mutation_result_landed, has_failure_marker, is_guardrail_refusal, is_rate_limited,
@@ -117,7 +118,7 @@ def _governance_pre_check(tool_name: str, args: "Mapping[str, Any]") -> None:
 
     # Locate improvement_governance.py: prefer HERMES_HOME/scripts, fall back to
     # the scripts sibling of the agent dir relative to this file.
-    hermes_home = os.environ.get("HERMES_HOME", os.path.expanduser("~/.hermes"))
+    hermes_home = str(get_hermes_home())
     scripts_dir = os.path.join(hermes_home, "scripts")
     gov_script = os.path.join(scripts_dir, "improvement_governance.py")
 
@@ -327,7 +328,7 @@ def classify_tool_failure(tool_name: str, result: str | None) -> tuple[bool, str
     data = safe_json_loads(result)
     if isinstance(data, dict):
         failed = data.get("success") is False
-        if tool_name == "memory" and failed and "exceed the limit" in data.get("error", ""):
+        if tool_name == "memory" and failed and "exceed the limit" in (data.get("error") or ""):
             return True, " [full]"
         # Same rule as _detect_tool_failure: a JSON object is judged by its top-level
         # shape, never by a substring scan of its nested content.

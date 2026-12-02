@@ -7,14 +7,34 @@ WARN lines are printed but do not fail the run.
 """
 from __future__ import annotations
 
+import os
 import ast
 import importlib
 import json
 import pathlib
 import sys
 
-FORK = pathlib.Path("/var/home/rainbow/.hermes/hermes-fork")
-PROFILE = pathlib.Path("/var/home/rainbow/.hermes/profiles/fork")
+# Derive FORK from script location when run from the repo (fork-profile/scripts/ -> repo root),
+# or from HERMES_FORK_REPO env var when run from the live profile copy.
+_script_derived = pathlib.Path(__file__).resolve().parent.parent.parent
+_env_fork = os.environ.get("HERMES_FORK_REPO")
+if _env_fork:
+    FORK = pathlib.Path(_env_fork)
+elif (_script_derived / "agent").is_dir():
+    FORK = _script_derived  # running from repo; three parents = repo root
+else:
+    FORK = pathlib.Path.home() / ".hermes" / "hermes-fork"  # live-profile fallback
+# PROFILE: when HERMES_HOME is already a profile path (contains /profiles/), use it directly;
+# otherwise treat it as the base and append profiles/fork.
+_hermes_home_str = os.environ.get("HERMES_HOME", "")
+if _hermes_home_str:
+    _hermes_home_path = pathlib.Path(_hermes_home_str)
+    if "profiles" in _hermes_home_path.parts:
+        PROFILE = _hermes_home_path  # HERMES_HOME is already a profile root
+    else:
+        PROFILE = _hermes_home_path / "profiles" / "fork"
+else:
+    PROFILE = pathlib.Path.home() / ".hermes" / "profiles" / "fork"
 sys.path.insert(0, str(FORK))
 
 
@@ -315,15 +335,14 @@ def check_plugin_refinement() -> list[str]:
 
 def check_approval_inv() -> list[str]:
     fails: list[str] = []
-    path = FORK / "tools" / "approval.py"
+    path = FORK / "approval" / "gate.py"
     if not path.is_file():
-        _warn("tools/approval.py not found — skipping approval-gate invariant")
-        return fails
+        return ["approval/gate.py not found — approval-gate invariant cannot be verified (treat as FAIL)"]
     try:
         src = path.read_text()
         tree = ast.parse(src)
     except Exception as e:
-        return [f"approval.py parse error: {e}"]
+        return [f"approval/gate.py parse error: {e}"]
 
     assigned: dict[str, ast.AST] = {}
     fnames: set[str] = set()
@@ -374,16 +393,16 @@ def check_approval_inv() -> list[str]:
         if needed <= found and (is_frozen or isinstance(consent, (ast.Set, ast.Tuple, ast.List, ast.Call))):
             consent_ok = True
     if not consent_ok:
-        fails.append("approval.py: CONSENT_ANSWERS frozenset with once/session/always missing")
+        fails.append("approval/gate.py: CONSENT_ANSWERS frozenset with once/session/always missing")
 
     if "canonical_approval_choice" not in fnames:
-        fails.append("approval.py: canonical_approval_choice function missing")
+        fails.append("approval/gate.py: canonical_approval_choice function missing")
 
     if "hardline_scan_incomplete" not in name_ids and "hardline_scan_incomplete" not in str_lits:
-        fails.append("approval.py: hardline_scan_incomplete missing")
+        fails.append("approval/gate.py: hardline_scan_incomplete missing")
 
     if "allow_permanent" not in name_ids and "allow_session" not in name_ids:
-        fails.append("approval.py: allow_permanent/allow_session missing")
+        fails.append("approval/gate.py: allow_permanent/allow_session missing")
     return fails
 
 
