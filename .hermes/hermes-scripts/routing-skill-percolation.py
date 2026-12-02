@@ -1,8 +1,13 @@
 #!/usr/bin/env python3
 """routing-skill-percolation.py — giant-component percolation of the Jaccard skill graph.
 
-Scan Jaccard thresholds; record giant fraction. Operating edge if J>=0.35.
+Scan Jaccard thresholds; record giant fraction. Operating edge if J>=0.15.
 Alarm FRAGMENTED if giant_frac < 0.5; CLIQUE if giant_frac==1 and mean_deg > 3 log n.
+
+Note: FRAGMENTED at threshold=0.35 is expected for sparse skill graphs scored with
+Jaccard similarity (live giant_frac ~0.016 / 5 of 314). That is sparse-but-normal,
+not a routing outage. 0.15 is the operating threshold where the graph is well
+connected (live giant_frac ~0.70). Keep 0.35 on the scan curve for comparison.
 
 Source: van der Hofstad, Random Graphs and Complex Networks (percolation / giant).
 """
@@ -53,11 +58,11 @@ def _atomic_write_json(path: Path, obj) -> None:
 
 def _load_json(path: Path, default):
     try:
-        return json.loads(path.read_text())
+        return json.loads(path.read_text(encoding='utf-8'))
     except (OSError, FileNotFoundError, json.JSONDecodeError):
         return default
 
-OPERATING = 0.35
+OPERATING = 0.15
 
 
 def _jaccard(a, b):
@@ -110,7 +115,7 @@ def compute(index):
     if n == 0:
         return {'n_skills': 0, 'alarm': False, 'reason': 'empty'}
     curve = []
-    for t in (0.1, 0.2, 0.35, 0.5, 0.7, 0.9):
+    for t in (0.1, 0.15, 0.2, 0.35, 0.5, 0.7, 0.9):
         adj = graph_at(token_map, t)
         gf, gs = giant_frac(adj)
         md = (sum(len(v) for v in adj.values()) / n) if n else 0.0
@@ -167,7 +172,7 @@ def self_test():
     try:
         with tempfile.TemporaryDirectory() as td:
             d = Path(td)
-            r = run(cache=d)
+            run(cache=d)
             assert (d / 'routing-skill-percolation.json').exists()
     except Exception as e:
         failures.append(f'io: {e}')

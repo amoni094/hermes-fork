@@ -147,17 +147,34 @@ def promote(cache: Path) -> dict:
         except OSError:
             n_conf = 0
         if n_conf > 0:
+            # EXP3 weights are uniform until enough reward trials accumulate.
+            # T=0 (or T<50) disagreements with BM25 are not a meaningful signal.
+            exp3_T = 0
+            try:
+                st = json.loads((cache / 'routing-exp3-state.json').read_text(encoding='utf-8'))
+                if isinstance(st, dict):
+                    exp3_T = int(st.get('T') or 0)
+            except (OSError, FileNotFoundError, json.JSONDecodeError, TypeError, ValueError):
+                exp3_T = 0
+            suppress = exp3_T < 50
             payload = {
                 'source': 'routing-conflicts',
-                'alarm': True,
-                'severity': 'MEDIUM',
+                'alarm': not suppress,
+                'severity': 'MEDIUM' if not suppress else 'INFO',
                 'reason': 'exp3_bm25_disagreement',
                 'n_conflicts': n_conf,
+                'exp3_T': exp3_T,
                 'ts': time.time(),
                 'bridged_from': 'routing-conflicts.jsonl',
             }
+            if suppress:
+                payload['suppressed_reason'] = (
+                    f'exp3_T={exp3_T}<50; EXP3 has too few reward trials, '
+                    'weights still near-uniform, BM25 disagreement is not a signal'
+                )
             _atomic_write_json(cache / 'routing-conflicts-alarm.json', payload)
-            promoted.append('routing-conflicts')
+            if not suppress:
+                promoted.append('routing-conflicts')
     return {
         'ts': time.time(),
         'promoted': promoted,
@@ -200,8 +217,19 @@ def self_test() -> dict:
                 assert ok_data['alarm'] is False, f"ok sidecar should have alarm=False: {ok_data}"
             # already *-alarm.json must not be re-bridged as *-alarm-alarm
             assert not (d / 'routing-hamming-alarm-alarm.json').exists()
-            assert (d / 'routing-conflicts-alarm.json').exists()
+            # T missing / T=0: conflict sidecar exists but alarm is suppressed
+            conf = json.loads((d / 'routing-conflicts-alarm.json').read_text())
+            assert conf['alarm'] is False, conf
+            assert 'suppressed_reason' in conf, conf
+            assert 'routing-conflicts' not in r.get('promoted', [])
             json.dumps(r)
+            # T>=50: same conflicts become a real alarm
+            (d / 'routing-exp3-state.json').write_text(json.dumps({'T': 50, 'n': 8}))
+            r2 = run(cache=d)
+            conf2 = json.loads((d / 'routing-conflicts-alarm.json').read_text())
+            assert conf2['alarm'] is True, conf2
+            assert 'suppressed_reason' not in conf2
+            assert 'routing-conflicts' in r2.get('promoted', [])
     except Exception as e:
         failures.append(f'bridge: {e}')
     try:
