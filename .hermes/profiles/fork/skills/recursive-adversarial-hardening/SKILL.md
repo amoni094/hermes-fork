@@ -22,11 +22,7 @@ For file-write detection: the `**`-unpack arms use an AST-based checker (`_ast_h
 
 Verify backup size > 0 before proceeding. This is required even when changes seem small — architectural changes to hermes-fork can break agent startup in ways that are difficult to reverse without a clean reference.
 
-Spawn a subagent with audit-only instructions. Explicit: do NOT fix anything, audit only. Ask for structured JSON output:
-
-    {id, area, severity (critical/high/medium/low/info), title, detail, fix_hint}
-
-Only return findings >= medium severity. The cold subagent has no bias from the parent's prior changes.
+Spawn a subagent with audit-only instructions. Explicit: do NOT fix anything, audit only. Ask for structured output: `{id, area, severity (critical/high/medium/low/info), title, detail, fix_hint}`. Only return findings >= medium. The cold subagent has no bias from the parent's prior changes.
 
 **Dispatch all cold agents in one `delegate_task` call, then immediately steer each one in the same turn** — do not end the turn between dispatch and steer. Children self-report saturation prematurely without a steer — one pass and done is the failure mode. Steer text should: state the minimum pass count explicitly ("minimum 3 complete passes"), define saturation precisely ("a full read of all target files finds zero new items"), require each pass to be labelled explicitly ("PASS 1 COMPLETE... PASS 2 COMPLETE..."), and require the adversarial sub-pass to be cold-start ("assume you are an attacker trying to break each hard-core invariant"). The steer call must be batched in the same assistant turn as the delegate_task call — issuing steer in a later turn loses the race if the child completes first.
 

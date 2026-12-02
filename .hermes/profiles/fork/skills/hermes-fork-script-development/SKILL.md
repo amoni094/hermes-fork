@@ -61,16 +61,13 @@ HERMES_HOME=/var/home/rainbow/.hermes HERMES_PROFILE=fork python3 <script>
 
 **H-I7 — shadow paths never raise.** Any monitoring/annotation/telemetry code path must wrap its entire body in `try/except Exception: pass`. A shadow failure must never propagate to the live agent path.
 
-**H-I8 / governance-hard-block.** The `governance-hard-block` plugin DENIES writes to:
-- `config.yaml` (any path matching)
-- `plugins/*.py` (any file under a plugins/ directory)
-- `agent/*.py` (any file under agent/)
-This deny fires even inside `execute_code`. Require a filed, approved proposal:
+**H-I8 / path-matching governance gate.** When a governance gate plugin is active, it may DENY writes to config files (`config.yaml`), plugin source (`plugins/*.py`), and agent code (`agent/*.py`) — including from execute_code subprocesses. If a gate is active, file a proposal before touching those paths:
 ```
 python3 ~/.hermes/scripts/improvement_governance.py propose \
   --change-type config --target config.yaml --description '...'
 ```
 Scripts (`hermes-scripts/`) and skills are LOW/MEDIUM — auto-approved, no proposal needed.
+If no governance-hard-block plugin is listed in `config.yaml plugins.enabled`, this constraint does not apply.
 
 **Atomic writes.** Every JSON output must write atomically:
 ```python
@@ -157,6 +154,35 @@ For blackbox UE scripts (no logprobs available from API):
 6. Skill YAML frontmatter: description <= 57 chars
 7. All JSON outputs written atomically (tmp+os.replace)
 
+## Adversarial Audit Before Git Push (large wave)
+
+After a large implementation wave (10+ scripts), do a cold adversarial pass via 4 parallel subagents BEFORE committing:
+
+- Subagent A (code review, group A — memory/calibration/staleness scripts)
+- Subagent B (code review, group B — safety/audit/delegation scripts)
+- Subagent C (code review, group C — skill-graph/pipeline/research-pipeline scripts)
+- Subagent D (wiring+data-contract audit of the full 39-script set)
+
+Each subagent is COLD (no implementation context). Pass them:
+- Their assigned script names and both tier paths
+- Profile root and lifecycle.db path
+- The dual-HERMES_HOME ambiguity (cron may set it to base OR profile root; both must resolve to profiles/fork/cache)
+- Instruction to REPRODUCE every bug by running code against scratch copies — not by reading code alone
+- Instruction to classify wiring as WIRED / PARTIAL / ORNAMENTAL / STARVED
+
+Hold ALL fixes until all 4 reports arrive. Apply in one shot. Only then commit.
+
+See `references/adversarial-audit-findings.md` for the full defect taxonomy: field-name aliases, degenerate-output diagnosis table, hash-chain collision recipe, fail-open gate fix, wiring classification (WIRED/PARTIAL/ORNAMENTAL/STARVED), and top wiring-gap remediation list.
+
+**Degenerate output signals that need wiring investigation (not code bugs):**
+- `n_samples: 0, scale_factor: 1.0` from calibration script → jev-compaction writes `actual_outcome` (int 0/1), not `correct`; accept both fields: `label = row['correct'] if 'correct' in row else row.get('actual_outcome')`
+- `n_stages: 253` from pipeline budget planner → script reads ALL enabled cron jobs as stages; filter to pipeline name markers before iterating
+- `n_isolated: 269 of 280` from skill-dependency analyzer → evolver graph is sparse because skill-graph-evolver reads `scope` field (value `ue_blackbox`) not `tool_name`/`skill`; fixed by checking multiple field aliases with `ue_blackbox` skip
+- `chain_entries_checked: 0` from verifier → flight_log table empty; nothing calls `log_event()` or `merkle.append()` except `--self-test`; cron runs `verify_chain` only
+- `0 manifests` from capability-enforcer → input `mcp-privilege-report.json` missing because miner never wrote `tool-constraints.json`; miner was crashing TypeError on None tool_name
+- `583 nodes / 1 edge` from skill-dag-compiler → `re.split(r'[,;/]+', ...)` token-splits `/`-separated paths, adding repo path components as dependency tokens; use `[,;]+` only, and scan only the docstring head (first 40 lines), not full file body
+- `gate_open: true` with `n_results: 0` from harness-evolution-gate → fail-open on empty results was intentional but wrong; fail CLOSED when no test results exist
+
 ## Pitfalls
 
 Never use `write_file` tool for hermes-scripts paths — it false-alarms. Use `execute_code` + `Path.write_text()` exclusively.
@@ -169,19 +195,114 @@ Never write to `plugins/__init__.py` or `agent/*.py` from execute_code without a
 
 Never trust a wrapper exists without verifying the file at `fork/scripts/<name>.py`. A canonical script with no wrapper is silently uncallable from cron.
 
-When reading an existing script to understand patterns, read the CANONICAL in hermes-scripts, not the fork wrapper — the wrapper contains no logic.
+**A fork/scripts/ full duplicate is NOT a wrapper — it is dead code after any canonical change.** If `profiles/fork/scripts/X.py` is a full copy of `hermes-scripts/X.py` rather than a runpy wrapper, every fix made to the canonical is invisible to cron. The symptom: py_compile OK, --self-test passes, but the production output never gains the new field/path/logic. Audit: a fork script longer than ~20 lines that does not contain `runpy.run_path` is a full duplicate. Replace it with the standard wrapper immediately — do not patch the duplicate in place, as it will fall out of sync again.
+
+**Fork-profile scripts that dynamically load siblings must use `Path(__file__).resolve().parent`, never `HERMES_HOME / "scripts"`.**
+`HERMES_HOME` is the hermes *base* (`~/.hermes`), not the profile root. A fork-profile script at
+`profiles/fork/scripts/hermes-math-sweep.py` that resolves siblings via
+`Path(os.environ.get("HERMES_HOME", ...) + "/scripts")` silently loads
+`~/.hermes/scripts/hermes-research-sweep.py` — the *default* profile's copy. Every edit to the
+fork copy is dead code. The failure is invisible: no import error, no log message, same runtime,
+just the patches never execute.
+
+Rule: when a fork-profile script loads another script from the same directory, always:
+```python
+SCRIPTS = Path(__file__).resolve().parent
+sweep = load_module("sweep", SCRIPTS / "hermes-research-sweep.py")
+```
+Cache and data directories may remain `HERMES_HOME`-relative (they are profile data, not code).
+Name the convention `SWEEP-003` in comments so it's greppable. The `research-pipeline-weekly.py`
+pipeline already carries the correct form at line 63–64 — use it as the reference pattern.
+
+Verification: after any fix that has zero effect on runtime over multiple runs, grep the production
+log for a string you *deleted* from the edited file. If the string still appears in the log,
+you are running a different copy. Check `Path(__file__)` at module load time:
+```python
+print(f"[sweep] loaded from: {Path(__file__).resolve()}", file=sys.stderr)
+```
+
+**A per-source fix for a cross-source problem is always incomplete.** When a sweep script hits
+rate-limiting from one upstream (e.g. Semantic Scholar 429), specialising the retry logic for
+that one host will expose the same failure on the next host that rate-limits (e.g. OpenAlex).
+Fix retry-burn at the layer that owns the HTTP call (`fetch()`), tracking ALL hosts generically,
+not per-source in each caller. The correct abstraction: a dict of `host -> consecutive_429_streak`
+and a blocked set, checked at the top of `fetch()` before any network I/O.
+
+**Courtesy sleeps after blocked API calls waste as much time as the blocked retries did.** A
+circuit breaker inside `search_X()` returns `[]` instantly, but the caller's `time.sleep(T)`
+still fires. At 50+ categories × 7 blocked calls × avg 1.3s, that's 450–500s of pure sleep
+waste — enough to blow a 2700s stage budget even with zero network I/O. Guard every courtesy
+sleep on the blocked-host state: `if host not in _HOST_BLOCKED: time.sleep(T)`. Check ALL
+`time.sleep()` calls in the category loop when deploying a breaker.
+
+**Research pipeline `PYTHON = sys.executable` silently uses system Python in cron.** When
+`research-pipeline-weekly.py` or any pipeline orchestrator uses `PYTHON = sys.executable`,
+the cron sandbox's `sys.executable` is `/usr/bin/python3` (system). The system Python has no
+`anthropic`, `pydantic`, or other hermes packages. Any child stage that imports these will
+fail with `ModuleNotFoundError` — silently if the caller has broad `except Exception`
+handling. 100% error rate on a stage (e.g. `Errors: 60 / 60`) with no traceback is the
+telling symptom. Fix every pipeline orchestrator that launches child scripts:
+```python
+_VENV_PYTHON = Path.home() / ".hermes/hermes-agent/venv/bin/python3"
+PYTHON = str(_VENV_PYTHON) if _VENV_PYTHON.exists() else sys.executable
+```
+Rule: `sys.executable` is correct only when the pipeline is launched BY the venv python
+(e.g. interactive CLI). In cron, always resolve the venv explicitly.
+
+**Profile-scoped cache paths: use `_profile_root`, never bare `HERMES_HOME / cache`.** Any
+script whose output is consumed by `research-pipeline-weekly.py`'s freshness check must
+write to `_profile_root / "cache" / "research"`, not `HERMES_HOME / "cache" / "research"`.
+`HERMES_HOME` resolves to the hermes base (`~/.hermes`); the pipeline checks the fork profile
+cache (`~/.hermes/profiles/fork/cache/research`). Files land in different directories; the
+pipeline always sees stale data. See CACHE-004 in `hermes-cron-sandbox-fixes` for the
+standard resolution block to copy into every affected script.
+
+**Avoid nested multiprocessing spawns for result passing.** A `multiprocessing.Process` spawn inside an already-spawn'd worker (ab_eval → worker → sub-worker) cannot reliably pass results back via `SimpleQueue` or `Queue` across the grandchild boundary — the child process completes but the queue get() times out or returns nothing. Fix: run the inner task **in-process** (direct function call) when the outer caller already provides isolation. Only spawn at ONE level per isolation boundary.
+
+**Non-atomic write in group-A scripts was the most common HIGH finding.** `open(path, 'w')` without tmp+rename is a data-corruption race when two cron jobs run at overlapping intervals. Any script that overwrites a JSON cache must use:
+```python
+_tmp = dest.with_suffix('.tmp')  # or dest.parent / (dest.name + '.tmp')
+_tmp.write_text(json.dumps(data, indent=2))
+os.replace(_tmp, dest)
+```
+This applies even to low-frequency crons — the invariant is unconditional.
+
+**Skill-graph-evolver double-count pitfall.** `merge_graph(existing, new_weights)` ADDS weights every cron run if `existing = _load_graph(graph_path)` loads the previous snapshot. Each session's co-accesses get counted again on the next run, inflating all edge weights proportionally to run count. Fix: always pass `existing = {'nodes': [], 'edges': [], ...}` (empty baseline) so each cron run rebuilds from the current log, not atop the last snapshot.
+
+**policy-gate-compiler must NOT auto-create a default policy file.** A missing `policies.json` is a signal that no policy has been authored, not that the default permissive set should apply. Auto-creating two default rules (`allow ^read_`, `deny ^(rm|sudo|shutdown)`) makes `gate_active: True` with rules nobody reviewed. Return `n_rules: 0, gate_active: False, error: 'missing policies file: ...'` and exit normally (not 1 — the cron itself is healthy).
+
+**Ambiguous hash concatenation in tamper-evident chains allows prefix collisions.** `sha256(parent_hash + call_id + call_hash + blob)` can be forged by moving bytes between adjacent fields (e.g. shift last char of parent_hash into first char of call_id). Delimit with a separator that cannot appear in the field values:
+```python
+chained = "\n".join((parent_hash, call_id, call_hash, blob))
+hash = hashlib.sha256(chained.encode()).hexdigest()
+```
+Same rule applies to any chain that concatenates fixed-length-looking but actually variable-length fields.
+
+**`exit 0` on live-data exception is always wrong for cron scripts.** Scripts that return 0 when the live-data path hits an exception give cron a false green. `last_status` stays None or OK; the scheduler never retries. Pattern: a bare `except Exception as e: print(...); return 0` at the top of `main()` must become `return 1`. Self-test may keep `return 0` only for the self-test branch.
 
 The `calibration-threshold-updater.py` script lives in `fork/scripts/` only, not in `hermes-scripts/` — it is one of the few exceptions to the two-tier rule (fork-specific script with no canonical). Verify before assuming a canonical exists.
 
-**governance-hard-block fires on delegate_task text, not just code.** The governance plugin pattern-matches on the raw task context/goal strings in `delegate_task`. Any mention of `config.yaml`, `plugins/`, or `agent/` in a subagent's context blob triggers a DENY on the spawn — even if the subagent itself would not touch those paths. Workaround: do the work directly (execute_code + terminal) rather than delegating, or scrub the deny-list keywords from task strings.
-
-**governance-hard-block treats `git add <high-risk-file>` as a write and denies it.** Running `git add profiles/fork/config.yaml` via `terminal` triggers the same DENY as writing the file directly — the plugin pattern-matches on the file path in the command string, not on whether the operation is read or write. Workaround: stage only the non-blocked files (`ARCHITECTURE.md`, `cron/jobs.json`, scripts, skills) in one `git add` call, commit those, then file a governance proposal before staging config.yaml. Never bundle high-risk and low-risk files in a single `git add` that includes a blocked path.
+**Any path-matching governance gate fires on file paths appearing in command strings, not only on actual writes.** A gate that pattern-matches `config.yaml` or `plugins/` will trigger on `git add profiles/fork/config.yaml`, `grep plugins/` in a terminal command, and subagent context strings that mention those paths — not just on actual file writes. When a governance gate is intentionally disabled or removed, verify its deny-list constraints are no longer applied before writing workaround code that avoids those paths unnecessarily.
 
 **Absolute classification thresholds don't scale with K.** When a script classifies items relative to a concatenated corpus of all peers (e.g. CE ratio of one skill vs all others), absolute thresholds collapse as K grows — every item looks predictable from a large corpus, so all items get flagged. Use percentile-based ranking (flag bottom N%) instead of fixed thresholds whenever the comparison corpus size is variable. Apply to any script doing pairwise or one-vs-all CE/compression scoring.
+
+**`urllib.error.HTTPError` requires a `Message` object for the `hdrs` argument, not a dict.** Hand-rolled `HTTPError(url, code, msg, {}, None)` raises `AttributeError` in Python 3.14 because the error handler calls `.get()` on `hdrs` using the `email.message.Message` interface, not the dict interface. Import `from email.message import Message` and pass `Message()` as the headers argument in every test fixture:
+```python
+from email.message import Message
+def mk_http_err(code):
+    return urllib.error.HTTPError("http://x", code, "err", Message(), None)
+```
+This applies wherever `HTTPError` is constructed in test code — grep the test file before closing.
 
 **Prequential rate-delta EPS must match test corpus compressibility.** A self-test using a pre-compressed window (highly repetitive text already at ~7% compression rate) produces small rate deltas even for exact duplicates. The production EPS (e.g. 0.01) may exceed the achievable delta. Fix: either lower eps in the self-test call, or assert rate-delta ORDERING (duplicate_delta < fresh_delta) rather than asserting a specific recommendation label. Never assert recommendation labels against an already-compressed window with production EPS.
 
 **Register cron jobs via cronjob_manage tool, not hermes-fork CLI.** The `hermes-fork cron add` CLI does not accept `--schedule`, `--description`, or `--env` flags. Use the `cronjob_manage` tool with `action='create'`, `schedule=`, `script=`, `no_agent=True`, `deliver='local'`. Script paths relative to `profiles/fork/scripts/` resolve automatically.
+
+**Subagent cron registration must append directly to jobs.json.** `cronjob_manage` is not available inside subagents. Pass subagents the jobs.json format explicitly: top-level key `jobs` (list), fields `{id: uuid4, name, script: absolute path in fork/scripts/, schedule: {kind: 'interval', minutes: N}, no_agent: true, enabled: true, env: {HERMES_HOME, HERMES_PROFILE}}`. Subagent must load the existing file, append, write atomically. Duplicate name detection: check before appending.
+
+**Cron job `script=` path guard blocks hermes-scripts direct jobs.** The scheduler validates `script=` paths against `profiles/fork/scripts/`. Jobs pointing directly at `~/.hermes/hermes-scripts/<x>.py` are rejected. Always use the fork wrapper path for cron job registration, never the canonical path.
+
+**Three delegation-era cron-sandboxed .sh wrappers use hex job IDs as filenames** (e.g. `b529d4e443eb.sh`, `00977ddf9f1b.sh`, `9c3e79a3cb6d.sh` for feedback-memory-ranker, observation-budget-allocator, mutation-rubric-engine). These match the job IDs in jobs.json. All later scripts follow the `<script-name>-0001.sh` naming convention.
 
 **Self-test isolation requires UUID-per-run query hashes.** Scripts that append to shared JSONL cache files (UE_SCORES, consistency-scores, etc.) accumulate entries across runs. A self-test that uses a static query string will see entries from prior test runs, making boundary-count assertions non-deterministic. Always generate a `uuid.uuid4().hex`-suffixed test query inside each self-test invocation; never reuse a hardcoded string across test calls that count cached entries.
 

@@ -43,6 +43,7 @@ HERMES_HOME=~/.hermes HERMES_PROFILE=fork python3 ~/.hermes/hermes-scripts/<scri
 |---|---|---|
 | sprt-falsifiability-handshake: n_hold > 0 | Check if held flags have a hermes-script named after them | If `~/.hermes/hermes-scripts/<flag>.py` exists, the script IS the falsifier — add observable_ok_by_script() |
 | sprt-measurement-tamper: identically_zero_error_rate | Check n_scores vs n_turns — if n_scores=0 and n_turns>>0, JEV scoring is inactive | Guard: skip rows where ALL score fields are None; only flag when n_scores >= 8 |
+| wave21c-cusum-gain-freeze / loop-cusum-changepoint | Check n, n_new, S_plus/S_minus vs h in loop-cusum-changepoint.json. n=500 + n_new=500 + alarm_index set is full-ring replay, not a new plant change. Terminal S_minus~3.4 < h=4 with no new PID error/reward samples is a false positive | Do not replay the ring when n_seen==len(xs). Increment by last_sample_ts. gate_alarm: n<50 → insufficient_samples; n_new==0 → alarm only if terminal S>h. Gain-freeze skips CUSUM freeze unless n_seen>=50 and n_new>0 |
 | wave21c-ltl-promotion-invariant: missing | Run wave21c-invariants.py directly | The LTL invariant G(PROMOTE → failure_observable) depends on falsifiability; fix handshake first |
 | routing-skill-percolation: FRAGMENTED | Check giant_frac curve at lower thresholds | Expected early in deployment; threshold 0.35 is aggressive; giant_frac at 0.2 is the useful signal |
 

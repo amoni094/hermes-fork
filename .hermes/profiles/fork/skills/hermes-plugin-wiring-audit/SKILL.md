@@ -63,6 +63,15 @@ Wiring checklist sections:
      acceptable for observability instruments, must be noted)
   G. CONFIG STATE: disabled-by-default plugins absent from plugins.enabled;
      shadow flags absent from config.yaml
+  G2. REMOVAL SAFETY: before deleting a plugin or script, verify no other live plugin imports it,
+     calls it, or expects its output file. Check in this order:
+     (a) grep live plugin __init__.py files for the plugin name or its output file.
+     (b) grep config.yaml for the plugin name in `enabled` and `entries` blocks — both must be cleared.
+     (c) grep test files for the plugin name and remove or patch those tests.
+     (d) grep cron/jobs.json for the script name — remove the job entry.
+     (e) delete the plugin directory AFTER the config.yaml edits are committed.
+     Do NOT delete the directory first and then discover live references that now crash on import.
+
   H. ARCHITECTURE.md: documented state matches actual code.
      Every newly deployed plugin must appear in the 'Deployed Plugins (fork profile)' section of `~/.hermes/profiles/fork/ARCHITECTURE.md` with: hook name(s), behaviour summary, and any dark-output JSONL files it writes. Missing entries accumulate silently — check that ALL plugins in `config.yaml plugins.enabled` are documented, not just the one being audited.
   I. HOOK COMPLETENESS: for every hook the plugin intends to provide, verify that (a) `plugin.yaml provides_hooks` lists it, (b) `plugin.yaml hooks` lists it, and (c) `register()` calls `ctx.register_hook(hook_name, fn)` with the EXACT string. A hook that is provided in `provides_hooks` but not registered in `register()` is dead code — the plugin.yaml declaration is documentation only; only the `ctx.register_hook` call wires the hook. A hook added after plugin initial review (e.g. `transform_tool_result` added later) must be added to ALL THREE places or it will silently not fire.
@@ -221,7 +230,11 @@ Wiring checklist sections:
      takes priority over the agent attribute. This is a forward-compat slot — the host
      does not currently pass it, but the slot prevents a breaking signature change later.
 
-Only MEDIUM and above block release. LOW and INFO are logged but do not
+  W. ON_SESSION_END vs ON_SESSION_FINALIZE: in hermes-fork, `on_session_end` fires at the end of EVERY TURN (run_conversation is per-message), while `on_session_finalize` fires only at true session teardown (shutdown/cleanup). A plugin that reads session-lifetime aggregates (decay reports, session type, etc.) and registers `on_session_end` runs every turn or effectively never at actual session close depending on the lifecycle path. Rule: plugins whose semantic intent is 'at the end of a session' must register `on_session_finalize`, not `on_session_end`. Both the function name AND the `ctx.register_hook` call string must be updated together.
+
+  X. SKILL-GRAPH FALLBACK IDF COMPLETENESS: when a skill-routing plugin falls back to synthesizing skills from skill-graph.json nodes, returning `(skills, {})` with an empty IDF dict causes all BM25 scores to be 0 (every score multiplied by `idf.get(t, 0.0)` = 0). The fallback appears wired but never injects any routing hint because no score exceeds MIN_SCORE. Fix: build a real IDF from the node name token frequencies before returning. Compute df (document frequency) per token across all nodes, then `idf[t] = log((N+1)/(df[t]+1)) + 1.0`. Normalize each synthetic skill's TF vector and return `(skills, idf_map)` so the BM25 path is live.
+
+ LOW and INFO are logged but do not
 stop implementation. CRITICAL and HIGH require immediate fix + re-audit
 (spawn a second cold subagent for the affected sections only).
 

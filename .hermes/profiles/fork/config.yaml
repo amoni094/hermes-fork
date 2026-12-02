@@ -400,7 +400,7 @@ hooks:
   pre_compress:
     - command: /var/home/rainbow/.hermes/profiles/fork/hooks/pre-compact.sh
       timeout: 10
-_config_version: 54
+_config_version: 56
 adaptive_reasoning:
   adaptive_sc:
     cost_model: cached
