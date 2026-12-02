@@ -21,6 +21,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 HOME      = Path.home()
+_HH      = HOME / ".hermes"
 CACHE_DIR = _HH / "cache" / "monitors"
 CACHE_DIR.mkdir(parents=True, exist_ok=True)
 OUT_FILE  = CACHE_DIR / "iterative-critique-convergence.json"

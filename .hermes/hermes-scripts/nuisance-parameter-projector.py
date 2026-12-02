@@ -35,6 +35,7 @@ from pathlib import Path
 import numpy as np
 
 HOME      = Path.home()
+_HH      = HOME / ".hermes"
 SESSIONS  = HOME / ".hermes/sessions"
 SKILLS_DIR = HOME / ".hermes/skills"
 CACHE_DIR  = _HH / "cache" / "monitors"

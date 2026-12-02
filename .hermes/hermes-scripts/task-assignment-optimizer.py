@@ -36,6 +36,7 @@ import numpy as np
 from scipy.optimize import linear_sum_assignment
 
 HOME      = Path.home()
+_HH      = HOME / ".hermes"
 SKILLS_DIR = HOME / ".hermes/skills"
 CACHE_DIR  = _HH / "cache" / "monitors"
 OUT_FILE   = CACHE_DIR / "task-assignments.json"

@@ -200,6 +200,11 @@ _add_bind "$HOME/.local/bin" true
 # read_only list but were never bind-mounted -> ModuleNotFoundError numpy in sandbox.
 _add_bind "$HOME/.local/lib/python3.14/site-packages" true
 _add_bind "$HOME/.local/lib/python3.15/site-packages" true
+# System python3 library directories for /usr/bin/python3 (numpy, etc.)
+_add_bind "/usr/lib64/python3.15" true
+_add_bind "/usr/lib/python3" true 2>/dev/null || true
+_add_bind "/usr/lib64/python3.15/lib-dynload" true
+_add_bind "/usr/lib64/python3.15/site-packages" true
 # W7-H1: always bind the unwrapped canonical scripts dir. When HERMES_HOME
 # is a profile root (…/profiles/fork), $HERMES_HOME/hermes-scripts does not
 # exist and fork wrappers cannot runpy the canonical scripts.

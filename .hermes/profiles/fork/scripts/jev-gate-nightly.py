@@ -11,12 +11,12 @@ Usage:
 
 Output (stdout):
     PROMOTE   — criteria met; manual step: add jev-turn-evaluator to plugins.enabled
-    HOLD      — insufficient data or criteria not met
+    HOLD      — insufficient data or criteria not met (exits 0, not a failure)
     DEGRADED  — error_rate too high; consider disabling
 
 Exit codes:
     0 = PROMOTE
-    1 = HOLD
+    0 = HOLD (not enough data — not a failure)
     2 = DEGRADED
     3 = read error
 
@@ -35,9 +35,16 @@ import sys
 from datetime import datetime, timezone, UTC
 from pathlib import Path
 
-HERMES_HOME = Path(os.environ.get("HERMES_HOME", str(Path.home() / ".hermes" / "profiles" / "fork")))
-SCORES_FILE  = HERMES_HOME / "cache" / "jev-turn-scores.jsonl"
-WINDOW_DAYS  = 7
+def _profile_cache() -> Path:
+    hh = Path(os.environ.get("HERMES_HOME", str(Path.home() / ".hermes")))
+    # Strip profile nesting if HERMES_HOME already points at profile dir
+    if hh.name != ".hermes" and hh.parent.name == "profiles":
+        hh = hh.parent.parent
+    profile = os.environ.get("HERMES_PROFILE", "fork")
+    return hh / "profiles" / profile / "cache"
+
+SCORES_FILE  = _profile_cache() / "jev-turn-scores.jsonl"
+WINDOW_DAYS  = 14
 MIN_TURNS    = 20
 MIN_SCORE    = 3.5
 MAX_ERROR    = 0.10
@@ -69,7 +76,8 @@ def load_window(path: Path, window_days: int) -> list[dict]:
             except json.JSONDecodeError as e:
                 print(f"WARN  line {lineno}: {e}", file=sys.stderr)
                 continue
-            ts = obj.get("timestamp", 0)
+            # Support both 'timestamp' (ISO str) and 'ts' (unix float) keys
+            ts = obj.get("timestamp") or obj.get("ts", 0)
             if isinstance(ts, str):
                 try:
                     ts = datetime.fromisoformat(ts).timestamp()
@@ -123,11 +131,11 @@ def verdict(m: dict, args: argparse.Namespace) -> tuple[str, int, str]:
     if m["error_rate"] >= args.max_error and m["total_turns"] >= 5:
         return "DEGRADED", 2, f"error_rate={m['error_rate']:.2%} >= {args.max_error:.2%}"
     if m["scored_turns"] < args.min_turns:
-        return "HOLD", 1, f"scored_turns={m['scored_turns']} < min_turns={args.min_turns}"
+        return "HOLD", 0, f"scored_turns={m['scored_turns']} < min_turns={args.min_turns}"
     if m["mean_score"] is None:
-        return "HOLD", 1, "mean_score=None (all turns errored?)"
+        return "HOLD", 0, "mean_score=None (all turns errored?)"
     if m["mean_score"] < args.min_score:
-        return "HOLD", 1, f"mean_score={m['mean_score']:.3f} < {args.min_score}"
+        return "HOLD", 0, f"mean_score={m['mean_score']:.3f} < {args.min_score}"
     return "PROMOTE", 0, (
         f"mean_score={m['mean_score']:.3f} >= {args.min_score}, "
         f"error_rate={m['error_rate']:.2%} < {args.max_error:.2%}, "

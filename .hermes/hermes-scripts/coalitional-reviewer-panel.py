@@ -35,6 +35,7 @@ from itertools import combinations
 from pathlib import Path
 
 HOME      = Path.home()
+_HH      = HOME / ".hermes"
 CACHE_DIR = _HH / "cache" / "monitors"
 CACHE_DIR.mkdir(parents=True, exist_ok=True)
 OUT_FILE  = CACHE_DIR / "coalitional-review.json"
