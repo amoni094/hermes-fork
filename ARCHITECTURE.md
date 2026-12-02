@@ -493,6 +493,7 @@ Covers the fork profile plus shared `~/.hermes/hermes-scripts/` canonicals.
 | `compaction-rd-advisor.py` | compaction-rd-advisor.py — Pareto pick from eval R-D curve. | CLI | cache/eval-compaction-results.json, cache/compaction-rd-advice.json |
 | `compaction-rd-converse.py` | compaction-rd-converse.py — Shannon rate-distortion converse for compaction. | --self-test | cache/context-channel-capacity.json, cache/compaction-rd-converse.json |
 | `concept-lattice-index.py` | concept-lattice-index.py — ContextRAG-style nightly concept lattice over Hindsight facts. | CLI | cache/concept-lattice.json |
+| `consensus-anchor-writer.py` | consensus-anchor-writer.py — centroid skill prior across sessions for routing-nudge. | --self-test | cache/consensus-anchor.json, cache/skill-access.log |
 | `consensus-convergence-monitor.py` | consensus-convergence-monitor.py | CLI | cache/consensus-state.json, cache/consensus-alarm.json |
 | `consensus-reward-scorer.py` | consensus-reward-scorer.py | CLI |  |
 | `consistency_scorer.py` | Consistency-sampled calibrated confidence scorer for Hermes. | CLI | cache/calibration-log.json |
@@ -735,7 +736,9 @@ Covers the fork profile plus shared `~/.hermes/hermes-scripts/` canonicals.
 | `routing-belief-propagation.py` | routing-belief-propagation.py — loopy BP on the skill-overlap MRF. | --self-test | cache/skill-router-index.json, cache/skill-beta-state.json, cache/routing-belief-propagation.json |
 | `routing-boolean-influence.py` | routing-boolean-influence.py — O'Donnell influence of description tokens on top-1. | --self-test | cache/skill-router-index.json, cache/routing-boolean-influence.json |
 | `routing-convergence-guard.py` | routing-convergence-guard.py — VIL-2 + VIL-7 | CLI |  |
+| `routing-bridge-isolated-skills.py` | routing-bridge-isolated-skills.py — TF-IDF kNN bridges (weight 0.14) for isolated skills. | --self-test | cache/skill-graph.json, cache/skill-router-index.json, cache/skill-graph-bridged.json, cache/skill-graph-bridge-report.json |
 | `routing-exp3-adversarial.py` | routing-exp3-adversarial.py — EXP3 mixed strategy over skills. | --self-test | cache/skill-router-index.json, cache/skill-beta-state.json, cache/routing-exp3-skill-weights.json, cache/routing-exp3-st |
+| `routing-exp3-reward-collector.py` | routing-exp3-reward-collector.py — skill-access proxy rewards into EXP3 weights. | --self-test | cache/skill-access.log, cache/compliance-scores.jsonl, cache/turn-behavior.jsonl, cache/routing-exp3-state.json, cache/routing-exp3-rewards.jsonl |
 | `routing-exp4-contextual.py` | routing-exp4-contextual.py — EXP4 contextual experts over skills. | --self-test | cache/skill-router-index.json, cache/skill-beta-state.json, cache/routing-exp4-state.json |
 | `routing-fano-bound.py` | routing-fano-bound.py — Fano inequality lower bound on router error. | --self-test | cache/skill-router-index.json, cache/skill-beta-state.json, cache/calibration-log.json, cache/routing-exp3-state.json |
 | `routing-graph-bandit-update.py` | routing-graph-bandit-update.py — graph-structured bandit credit on the skill lattice. | --self-test | cache/skill-beta-state.json, cache/skill-beta-state.prev.json, cache/concept-lattice.json, cache/skill-router-index.json |
@@ -877,6 +880,7 @@ Runpy two-tier wrappers delegate to `hermes-scripts/<name>.py` when present. Wra
 | `compaction-rd-advisor.py` | Fork profile wrapper: delegates to hermes-scripts implementation. | runpy-wrapper |
 | `compaction-rd-converse.py` | Fork profile wrapper: delegates to hermes-scripts implementation. | runpy-wrapper |
 | `concept-lattice-index.py` | concept-lattice-index.py — ContextRAG-style nightly concept lattice over Hindsight facts. | wrapper+canonical |
+| `consensus-anchor-writer.py` | Fork profile wrapper: delegates to hermes-scripts implementation. | runpy-wrapper |
 | `constraint-validator-with-rollback.py` | Fork profile wrapper: delegates to hermes-scripts implementation. | runpy-wrapper |
 | `containment-monitor.py` | Fork profile wrapper: delegates to hermes-scripts implementation. | runpy-wrapper |
 | `context-channel-capacity.py` | Fork profile wrapper: delegates to hermes-scripts implementation. | runpy-wrapper |
@@ -1067,8 +1071,10 @@ Runpy two-tier wrappers delegate to `hermes-scripts/<name>.py` when present. Wra
 | `routing-azuma-concentration.py` | Fork profile wrapper: delegates to hermes-scripts implementation. | runpy-wrapper |
 | `routing-belief-propagation.py` | Fork profile wrapper: delegates to hermes-scripts implementation. | runpy-wrapper |
 | `routing-boolean-influence.py` | Fork profile wrapper: delegates to hermes-scripts implementation. | runpy-wrapper |
+| `routing-bridge-isolated-skills.py` | Fork profile wrapper: delegates to hermes-scripts implementation. | runpy-wrapper |
 | `routing-convergence-guard.py` | Fork profile wrapper: delegates to hermes-scripts implementation. | runpy-wrapper |
 | `routing-exp3-adversarial.py` | Fork profile wrapper: delegates to hermes-scripts implementation. | runpy-wrapper |
+| `routing-exp3-reward-collector.py` | Fork profile wrapper: delegates to hermes-scripts implementation. | runpy-wrapper |
 | `routing-exp4-contextual.py` | Fork profile wrapper: delegates to hermes-scripts implementation. | runpy-wrapper |
 | `routing-fano-bound.py` | Fork profile wrapper: delegates to hermes-scripts implementation. | runpy-wrapper |
 | `routing-graph-bandit-update.py` | Fork profile wrapper: delegates to hermes-scripts implementation. | runpy-wrapper |
@@ -1627,6 +1633,7 @@ Enumerated 350 files (cap 350).
 | `cache/condorcet-thresholds.json` | JSON state/report |
 | `cache/confidence-trajectory.json` | JSON state/report |
 | `cache/consensus-alarm.json` | JSON state/report |
+| `cache/consensus-anchor.json` | JSON state/report |
 | `cache/consensus-state.json` | JSON state/report |
 | `cache/context-channel-capacity.json` | JSON state/report |
 | `cache/context-channel-capacity.jsonl` | append-only event log |
@@ -1762,6 +1769,7 @@ Enumerated 350 files (cap 350).
 | `cache/routing-exp3-skill-weights.json` | JSON state/report |
 | `cache/routing-exp3-state-alarm.json` | JSON state/report |
 | `cache/routing-exp3-state.json` | JSON state/report |
+| `cache/routing-exp3-rewards.jsonl` | append-only event log |
 | `cache/routing-exp4-state-alarm.json` | JSON state/report |
 | `cache/routing-exp4-state.json` | JSON state/report |
 | `cache/routing-fano-bound-alarm.json` | JSON state/report |
@@ -1819,6 +1827,8 @@ Enumerated 350 files (cap 350).
 | `cache/skill-beta-state.prev.json` | JSON state/report |
 | `cache/skill-composition-gf.json` | JSON state/report |
 | `cache/skill-description-entropy.json` | JSON state/report |
+| `cache/skill-graph-bridge-report.json` | JSON state/report |
+| `cache/skill-graph-bridged.json` | JSON state/report |
 | `cache/skill-integrity.json` | JSON state/report |
 | `cache/skill-integrity.key` | blob |
 | `cache/skill-lfpr-scores.json` | JSON state/report |
