@@ -9,6 +9,10 @@ ADV2-013: mu0 is loaded from loop-cusum-baseline.json only (never recomputed
 from xs[:50]). S+/S- persist in cache/cusum-state.json. Stale h* (>72h) falls
 back to H_DEFAULT with calibration_warning (not fail-closed).
 
+Do not replay a full ring when n_seen==len(xs). That re-detects a historical
+crossing on every cron tick even when PID error/reward is frozen. Increment
+by last_sample_ts; gate_alarm requires MIN_N_FOR_ALARM and new samples.
+
 Usage:
   python3 loop-cusum-changepoint.py --self-test
   python3 loop-cusum-changepoint.py
@@ -34,6 +38,8 @@ CAL_PATH = _hermes_root / 'cache' / 'cusum-h-calibration.json'
 K_DEFAULT = 0.25
 H_DEFAULT = 4.0
 H_CALIBRATION_TTL_HOURS = 72
+# Baseline window is 50; ARL0 at h=4 is ~37, so n<<50 is noise not a plant change.
+MIN_N_FOR_ALARM = 50
 
 
 def _atomic_write(path: Path, data: dict) -> None:
@@ -72,8 +78,9 @@ def cusum(xs: list[float], mu0: float = 0.0, k: float = K_DEFAULT, h: float = H_
     }
 
 
-def load_errors() -> list[float]:
-    xs: list[float] = []
+def load_error_records() -> list[tuple[float, float]]:
+    """Return (error, ts) from PID history. ts missing → ordinal index."""
+    recs: list[tuple[float, float]] = []
     for p in (
         _hermes_root / 'cache' / 'loop-pid-state.json',
         _hermes_base / 'cache' / 'loop-pid-state.json',
@@ -85,14 +92,40 @@ def load_errors() -> list[float]:
         except (OSError, json.JSONDecodeError):
             continue
         for step in data.get('history') or []:
-            if isinstance(step, dict) and 'e' in step:
-                try:
-                    xs.append(float(step['e']))
-                except (TypeError, ValueError):
-                    continue
-        if xs:
-            return xs
-    return xs
+            if not isinstance(step, dict) or 'e' not in step:
+                continue
+            try:
+                e = float(step['e'])
+            except (TypeError, ValueError):
+                continue
+            try:
+                ts = float(step['ts'])
+            except (TypeError, ValueError, KeyError):
+                ts = float(len(recs))
+            recs.append((e, ts))
+        if recs:
+            return recs
+    return recs
+
+
+def load_errors() -> list[float]:
+    return [e for e, _ in load_error_records()]
+
+
+def gate_alarm(n: int, n_new: int, s_plus: float, s_minus: float, h: float,
+               batch_alarm: bool) -> tuple[bool, str]:
+    """Suppress false-positive CUSUM alarms from short or frozen rings.
+
+    A full 500-sample PID ring with no new error/reward samples must not
+    re-fire because a historical crossing is still inside the window.
+    Alarm on a frozen ring only if terminal S already exceeds h.
+    """
+    if int(n) < MIN_N_FOR_ALARM:
+        return False, 'insufficient_samples'
+    if int(n_new) <= 0:
+        live = float(s_plus) > float(h) or float(s_minus) > float(h)
+        return live, 'terminal_threshold' if live else 'no_new_samples'
+    return bool(batch_alarm), 'batch'
 
 
 def load_mu0(xs: list[float], baseline_path: Path | None = None) -> tuple[float, bool]:
@@ -147,13 +180,17 @@ def load_cusum_state(path: Path | None = None) -> dict:
             'n_seen': int(data.get('n_seen', 0) or 0),
             'fresh_start': False,
             'studentized': bool(data.get('studentized')),
+            'last_sample_ts': float(data.get('last_sample_ts', 0.0) or 0.0),
         }
     except Exception:
-        return {'S_pos': 0.0, 'S_neg': 0.0, 'n_seen': 0, 'fresh_start': True, 'studentized': False}
+        return {
+            'S_pos': 0.0, 'S_neg': 0.0, 'n_seen': 0,
+            'fresh_start': True, 'studentized': False, 'last_sample_ts': 0.0,
+        }
 
 
 def save_cusum_state(s_pos: float, s_neg: float, n_seen: int = 0, path: Path | None = None,
-                     studentized: bool = False) -> None:
+                     studentized: bool = False, last_sample_ts: float = 0.0) -> None:
     p = path if path is not None else STATE_PATH
     payload = {
         'S_pos': float(s_pos),
@@ -161,6 +198,7 @@ def save_cusum_state(s_pos: float, s_neg: float, n_seen: int = 0, path: Path | N
         'last_update_ts': datetime.now(UTC).isoformat(),
         'n_seen': int(n_seen),
         'studentized': bool(studentized),
+        'last_sample_ts': float(last_sample_ts),
     }
     _atomic_write(p, payload)
 
@@ -201,7 +239,8 @@ def _sigma_from_cal(cal_path: Path | None = None) -> float | None:
 
 
 def run() -> dict:
-    xs = load_errors()
+    recs = load_error_records()
+    xs = [e for e, _ in recs]
     mu0, baseline_warning = load_mu0(xs)
     if baseline_warning:
         try:
@@ -212,26 +251,25 @@ def run() -> dict:
     h_effective, calibration_warning, k_effective = load_h_effective()
     sigma = _sigma_from_cal() or estimate_sigma(xs, mu0)
     n_seen = state['n_seen']
+    last_ts = float(state.get('last_sample_ts') or 0.0)
     unit_mismatch = not state.get('studentized')
+    n_after = len(xs)
+    last_ts_out = recs[-1][1] if recs else last_ts
     if n_seen < 0 or n_seen > len(xs) or unit_mismatch:
         state['S_pos'] = 0.0
         state['S_neg'] = 0.0
         xs_new = xs
-        n_after = len(xs)
         if unit_mismatch:
             state['fresh_start'] = True
-    elif n_seen == len(xs) and not state.get('fresh_start'):
-        # ADV-022 rev2: ring is full; xs[n_seen:] is always empty so no new samples
-        # were ever being processed. Correct fix: reset S+/S− to 0, then run CUSUM
-        # over the full ring as a fresh window. This detects mean shifts visible in
-        # the current ring without accumulating old S values (double-count prevention).
-        state['S_pos'] = 0.0
-        state['S_neg'] = 0.0
-        xs_new = xs
-        n_after = len(xs)
-    else:
+    elif last_ts > 0:
+        # Increment by timestamp so a full ring does not replay history.
+        xs_new = [e for e, t in recs if t > last_ts]
+    elif n_seen < len(xs):
         xs_new = xs[n_seen:]
-        n_after = len(xs)
+    else:
+        # Full ring, no timestamp cursor: no evidence of new error/reward
+        # samples. Do NOT reset-and-replay (ADV-022 replay latched alarms).
+        xs_new = []
     zs_new = studentize(xs_new, mu0, sigma)
     out = cusum(
         zs_new,
@@ -241,6 +279,15 @@ def run() -> dict:
         s_pos=state['S_pos'],
         s_neg=state['S_neg'],
     )
+    gated, reason = gate_alarm(
+        len(xs), len(xs_new), out['S_plus'], out['S_minus'], h_effective, out['alarm'],
+    )
+    if not gated:
+        out['alarm'] = False
+        out['alarm_index'] = None
+    else:
+        out['alarm'] = True
+    out['alarm_reason'] = reason
     out['n'] = len(xs)
     out['n_new'] = len(xs_new)
     out['mu0_raw'] = float(mu0)
@@ -253,7 +300,10 @@ def run() -> dict:
     out['ts'] = datetime.now(UTC).isoformat()
     out['recommendation'] = 'retune_pid_or_mpc' if out['alarm'] else 'pid_gains_stable'
     try:
-        save_cusum_state(out['S_plus'], out['S_minus'], n_after, studentized=True)
+        save_cusum_state(
+            out['S_plus'], out['S_minus'], n_after,
+            studentized=True, last_sample_ts=last_ts_out,
+        )
     except OSError as exc:
         out['state_write_error'] = str(exc)
     try:
@@ -329,6 +379,20 @@ def self_test() -> int:
     h_miss, cal_warn_miss, _k = load_h_effective(td / 'no-cal.json')
     if h_miss != H_DEFAULT or not cal_warn_miss:
         failures.append('missing calibration must warn and use H_DEFAULT')
+
+    # (d) minimum-samples + frozen-ring gate
+    a, why = gate_alarm(10, 10, 9.0, 0.0, 4.0, True)
+    if a or why != 'insufficient_samples':
+        failures.append('n<MIN_N_FOR_ALARM must suppress alarm')
+    a, why = gate_alarm(500, 0, 0.34, 3.36, 4.0, True)
+    if a or why != 'no_new_samples':
+        failures.append('no new samples and S<h must not alarm')
+    a, why = gate_alarm(500, 0, 0.0, 5.0, 4.0, False)
+    if not a or why != 'terminal_threshold':
+        failures.append('frozen ring with S>h must still alarm')
+    a, why = gate_alarm(500, 3, 0.0, 0.0, 4.0, True)
+    if not a or why != 'batch':
+        failures.append('new samples with batch alarm must pass through')
 
     if failures:
         print(json.dumps({'self_test': 'FAIL', 'failures': failures}))
