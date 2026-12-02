@@ -1,0 +1,9 @@
+name: lifecycle-startup
+version: 1.0.0
+description: >-
+  on_session_start hook: calls lifecycle-db-extender.populate_edges_from_live
+  to populate episode_dag_edges from live delegation artifacts.
+provides_hooks: [on_session_start]
+hooks: [on_session_start]
+settings:
+  enabled: true

@@ -57,12 +57,15 @@ def track_skip_rate(total, skipped):
         )
 
 
-CACHE_DIR = Path(os.environ.get("HERMES_HOME", str(Path.home() / ".hermes"))) / "cache/research"
+_hh = Path(os.environ.get("HERMES_HOME", str(Path.home() / ".hermes")))
+_profile = os.environ.get("HERMES_PROFILE", "fork")
+_profile_root = _hh if (_hh.name == _profile or str(_hh).endswith(f"profiles/{_profile}")) else _hh / "profiles" / _profile
+CACHE_DIR = _profile_root / "cache" / "research"  # CACHE-004: profile-scoped, not HERMES_HOME base
 SWEEP_LATEST = CACHE_DIR / "hermes-math-sweep-latest.json"
 OUTPUT_LATEST = CACHE_DIR / "math-interpretation-latest.json"
 SPIKE_QUEUE = CACHE_DIR / "math-spike-queue.json"
-SPIKE_QUEUE_DIR = Path(os.environ.get("HERMES_HOME", str(Path.home() / ".hermes"))) / "research/spikes"
-PRIMERS_DIR = Path(os.environ.get("HERMES_HOME", str(Path.home() / ".hermes"))) / "cache/research/primers"
+SPIKE_QUEUE_DIR = _profile_root / "research/spikes"
+PRIMERS_DIR = CACHE_DIR / "primers"
 
 # ── Math category keys (from consolidated 51-cat sweep) ───────────────────────
 
@@ -736,7 +739,7 @@ def main():
     # Emit content-addressed run header (arXiv:2608.23610 traceability)
     import subprocess as _sp
     _rh = _sp.run(
-        [sys.executable, str(Path(os.environ.get("HERMES_HOME", str(Path.home() / ".hermes"))) / "scripts" / "run-header.py"),
+        [sys.executable, str(Path(__file__).resolve().parent / "run-header.py"),
          "--script", "math-paper-interpreter.py",
          "--model", "claude-haiku-4-5",
          "--skill", "hermes-math-research",
@@ -843,8 +846,11 @@ def main():
                     _iqp = CACHE_DIR / "math-ideas-queue.json"
                     _ei = []
                     if _iqp.exists():
-                        try: _ei = json.loads(_iqp.read_text()).get("ideas", [])
-                        except Exception: pass
+                        try:
+                            _ei = json.loads(_iqp.read_text()).get("ideas", [])
+                        except Exception:
+                            print("[math-interpreter] ideas queue unreadable — skip flush", file=sys.stderr)
+                            break
                     _ea = {x.get("hermes_artifact", "") for x in _ei}
                     _ni = [x for x in generated_ideas if x.get("hermes_artifact", "") not in _ea]
                     _tmp__iqp = _iqp.with_suffix('.tmp')

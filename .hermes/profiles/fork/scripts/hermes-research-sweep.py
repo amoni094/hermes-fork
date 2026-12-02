@@ -1063,45 +1063,97 @@ def save_seen(seen: dict) -> None:
     _tmp.replace(SEEN_FILE)
 
 
-def fetch(url: str, timeout: int = 20, _max_retries: int = 4) -> str:
-    """Fetch URL with exponential backoff + jitter for 429/SSL-EOF errors.
+# ── Per-host circuit breaker ──────────────────────────────────────────────
+# Rate limiting is a HOST property, not an endpoint property: when an upstream
+# starts returning 429 it will keep doing so for the rest of the run (the limit
+# is keyed on our IP). Retrying with exponential backoff turns each dead call
+# into ~30s of sleep; across ~20 categories x 8 backends that alone blows the
+# stage timeout. So: count consecutive 429s per host, and once a host trips the
+# threshold every later request to it returns "" instantly for the rest of the
+# run. A single transient 429 still gets one cheap retry.
+_HOST_429_STREAK: dict[str, int] = {}
+_HOST_BLOCKED: set[str] = set()
+_HOST_CB_THRESHOLD = 3      # consecutive 429s from one host before blocking it
+_HOST_429_RETRIES = 1       # retries allowed for a 429 (vs _max_retries for other faults)
+
+
+def _host_of(url: str) -> str:
+    try:
+        return urllib.parse.urlsplit(url).netloc.lower()
+    except Exception:
+        return url[:64]
+
+
+def blocked_hosts() -> list[str]:
+    """Hosts that tripped the rate-limit breaker during this run."""
+    return sorted(_HOST_BLOCKED)
+
+
+def fetch(url: str, timeout: int = 20, _max_retries: int = 4,
+          data: bytes | None = None, extra_headers: dict | None = None) -> str:
+    """Fetch URL with exponential backoff + jitter, and a per-host 429 breaker.
 
     Retry policy (arXiv:2609.16268 — spurious-failure resilience):
       - Attempt 0: immediate
       - Attempt k>0: sleep 2^k + U(0,1) seconds, cap 30s
-      - 429 Too Many Requests: always retry up to _max_retries
-      - SSL EOF: retry up to _max_retries (transient TLS teardown)
+      - SSL EOF / timeout / reset: retry up to _max_retries
+      - 429 Too Many Requests: retry at most _HOST_429_RETRIES times, then give
+        up on that call. After _HOST_CB_THRESHOLD consecutive 429s the host is
+        added to _HOST_BLOCKED and all further calls to it short-circuit to ""
+        with no network I/O and no sleeping.
       - All other errors: single attempt, log and return ""
     """
     import sys as _s, time as _t, random as _r, ssl as _ssl
     import urllib.error as _ue
 
     _RETRYABLE = (
-        "429",                  # rate-limited
         "UNEXPECTED_EOF_WHILE_READING",  # SSL EOF
         "timed out",            # network timeout
         "Connection reset",
         "RemoteDisconnected",
     )
 
+    host = _host_of(url)
+    if host in _HOST_BLOCKED:
+        return ""  # breaker open for this host — skip silently, zero cost
+
     for attempt in range(_max_retries + 1):
         if attempt:
             delay = min(2 ** attempt + _r.random(), 30.0)
             _t.sleep(delay)
         try:
-            req = urllib.request.Request(
-                url,
-                headers={"User-Agent": "HermesResearch/1.0 (research-sweep; mailto:research@hermes.local)"}
-            )
+            _hdrs = {"User-Agent": "HermesResearch/1.0 (research-sweep; mailto:research@hermes.local)"}
+            if extra_headers:
+                _hdrs.update(extra_headers)
+            req = urllib.request.Request(url, data=data, headers=_hdrs)
             ctx = _ssl.create_default_context()
             ctx.check_hostname = False
             ctx.verify_mode = _ssl.CERT_NONE
             with urllib.request.urlopen(req, timeout=timeout, context=ctx) as r:
-                return r.read().decode("utf-8", errors="replace")
+                body = r.read().decode("utf-8", errors="replace")
+                _HOST_429_STREAK[host] = 0   # healthy response resets the streak
+                return body
         except Exception as e:
             err_str = str(e)
-            is_retryable = any(k in err_str for k in _RETRYABLE)
-            if is_retryable and attempt < _max_retries:
+
+            if "429" in err_str:
+                streak = _HOST_429_STREAK.get(host, 0) + 1
+                _HOST_429_STREAK[host] = streak
+                if streak >= _HOST_CB_THRESHOLD:
+                    if host not in _HOST_BLOCKED:
+                        _HOST_BLOCKED.add(host)
+                        print(
+                            f"[hermes-research-sweep] rate-limit breaker OPEN for {host} "
+                            f"after {streak} consecutive 429s — skipping it for this run",
+                            file=_s.stderr,
+                        )
+                    return ""
+                if attempt < _HOST_429_RETRIES:
+                    continue  # one cheap retry in case it was a momentary burst
+                print(f"[hermes-research-sweep] fetch failed for {url!r}: {e}", file=_s.stderr)
+                return ""
+
+            if any(k in err_str for k in _RETRYABLE) and attempt < _max_retries:
                 continue  # will sleep on next iteration
             print(f"[hermes-research-sweep] fetch failed for {url!r}: {e}", file=_s.stderr)
             return ""
@@ -1196,6 +1248,9 @@ def search_arxiv_html(query: str, max_results: int = 10) -> list[dict]:
 
 
 # ── Semantic Scholar API ───────────────────────────────────────────────────
+# Rate-limit handling lives in fetch()'s per-host breaker — no S2-specific
+# circuit breaker needed here.
+
 
 def search_semantic_scholar(query: str, max_results: int = 5) -> list[dict]:
     """Query S2 search API. Unauthenticated: 1 req/sec limit."""
@@ -1375,8 +1430,11 @@ def search_crossref(query: str, max_results: int = 5) -> list[dict]:
 # ── J-STAGE (Japanese) ────────────────────────────────────────────────────
 
 def search_jstage(query: str, max_results: int = 5) -> list[dict]:
+    # NOTE: /articles/_search is dead (404s on every query). The live endpoint is
+    # the Atom search API: /searchapi/do?service=3. Same Atom feed shape, so the
+    # parser below is unchanged.
     q = urllib.parse.quote(query)
-    url = f"https://api.jstage.jst.go.jp/articles/_search?text={q}&count={max_results}&lang=en"
+    url = f"https://api.jstage.jst.go.jp/searchapi/do?service=3&text={q}&count={max_results}"
     text = fetch(url, timeout=15)
     if not text:
         return []
@@ -1406,22 +1464,35 @@ def search_jstage(query: str, max_results: int = 5) -> list[dict]:
 # ── CyberLeninka (Russian/Eastern European OA) ───────────────────────────
 
 def search_cyberleninka(query: str, max_results: int = 5) -> list[dict]:
-    q = urllib.parse.quote(query)
-    url = f"https://cyberleninka.ru/api/1/search?q={q}&size={max_results}"
-    text = fetch(url, timeout=15)
+    # NOTE: GET /api/1/search is dead (404s on every query). The live endpoint is
+    # POST /api/search with a JSON body, returning {"found": N, "articles": [...]}.
+    body = json.dumps({
+        "mode": "articles",
+        "q": query,
+        "size": max_results,
+        "from": 0,
+    }).encode("utf-8")
+    text = fetch(
+        "https://cyberleninka.ru/api/search",
+        timeout=15,
+        data=body,
+        extra_headers={"Content-Type": "application/json"},
+    )
     if not text:
         return []
     try:
         data = json.loads(text)
         papers = []
-        for item in data.get("response", {}).get("docs", [])[:max_results]:
-            title = item.get("article_name", "")
-            link = item.get("url", "")
+        for item in (data.get("articles") or [])[:max_results]:
+            # API returns search-highlight markup (<b>...</b>) inside names
+            title = re.sub(r"</?b>", "", item.get("name", "")).strip()
+            link = item.get("link", "")
             papers.append({
                 "id": link or title[:40],
                 "title": title,
                 "url": f"https://cyberleninka.ru{link}" if link.startswith("/") else link,
                 "source": "cyberleninka",
+                "year": item.get("year"),
                 "category": None,
             })
         return papers
@@ -1534,7 +1605,8 @@ def run_sweep() -> tuple[list[dict], list[dict]]:
             for p in papers:
                 p["category"] = cat_key
             all_papers.extend(papers)
-            time.sleep(1.5)  # S2 rate limit
+            if "api.semanticscholar.org" not in _HOST_BLOCKED:
+                time.sleep(1.5)  # S2 rate limit — skip if already blocked (no request was made)
 
         # 4. OpenAlex (citation-ranked, recent) — top 2 queries
         for query in cat["queries"][:2]:
@@ -1542,7 +1614,8 @@ def run_sweep() -> tuple[list[dict], list[dict]]:
             for p in papers:
                 p["category"] = cat_key
             all_papers.extend(papers)
-            time.sleep(1)
+            if "api.openalex.org" not in _HOST_BLOCKED:
+                time.sleep(1)  # skip sleep if host is blocked
 
         # 5. Crossref (DOI-backed, high quality) — top query per category
         papers = search_crossref(cat["queries"][0], max_results=5)
@@ -1628,6 +1701,11 @@ def run_sweep() -> tuple[list[dict], list[dict]]:
     new_papers = [p for p in unique_papers if paper_key(p["id"]) not in seen_keys]
 
     print(f"[hermes-research-sweep] Total unique: {len(unique_papers)}, new: {len(new_papers)}", file=sys.stderr)
+
+    _blocked = blocked_hosts()
+    if _blocked:
+        print(f"[hermes-research-sweep] Rate-limited sources skipped this run: {', '.join(_blocked)}",
+              file=sys.stderr)
 
     # Update seen cache
     if not DRY_RUN:

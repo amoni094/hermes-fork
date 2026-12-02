@@ -39,11 +39,14 @@ from urllib.error import URLError, HTTPError
 
 # ── Paths ─────────────────────────────────────────────────────────────────────
 
-CACHE_DIR      = Path(os.environ.get("HERMES_HOME", str(Path.home() / ".hermes"))) / "cache/research"
+_hh = Path(os.environ.get("HERMES_HOME", str(Path.home() / ".hermes")))
+_profile = os.environ.get("HERMES_PROFILE", "fork")
+_profile_root = _hh if (_hh.name == _profile or str(_hh).endswith(f"profiles/{_profile}")) else _hh / "profiles" / _profile
+CACHE_DIR      = _profile_root / "cache" / "research"  # CACHE-004: profile-scoped
 SWEEP_LATEST   = CACHE_DIR / "hermes-cs-sweep-latest.json"
 OUTPUT_LATEST  = CACHE_DIR / "cs-interpretation-latest.json"
 SPIKE_QUEUE    = CACHE_DIR / "cs-spike-queue.json"
-SPIKE_DIR      = Path(os.environ.get("HERMES_HOME", str(Path.home() / ".hermes"))) / "research/spikes"
+SPIKE_DIR      = _profile_root / "research/spikes"
 PRIMERS_DIR    = CACHE_DIR / "cs-primers"
 
 SPIKE_DIR.mkdir(parents=True, exist_ok=True)
@@ -426,7 +429,7 @@ def main():
     # Emit content-addressed run header (arXiv:2608.23610 traceability)
     import subprocess as _sp
     _rh = _sp.run(
-        [sys.executable, str(Path(os.environ.get("HERMES_HOME", str(Path.home() / ".hermes"))) / "scripts" / "run-header.py"),
+        [sys.executable, str(Path(__file__).resolve().parent / "run-header.py"),
          "--script", "cs-paper-interpreter.py",
          "--model", "claude-haiku-4-5",
          "--skill", "hermes-cs-research",

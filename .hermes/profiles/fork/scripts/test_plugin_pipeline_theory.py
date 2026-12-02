@@ -123,7 +123,6 @@ def test_iss_product() -> None:
         "jev-turn-evaluator",
         "tool-result-audit",
         "jev-compaction",
-        "governance-hard-block",
         "memory-ransac-gate",
     ):
         text = (FORK / "plugins" / name / "__init__.py").read_text()

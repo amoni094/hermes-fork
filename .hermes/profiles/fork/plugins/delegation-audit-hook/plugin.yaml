@@ -1,0 +1,10 @@
+name: delegation-audit-hook
+version: "1.0.0"
+description: >-
+  pre_tool_call hook: logs delegate_task invocations to delegation-outcomes.jsonl
+  and lifecycle.db delegation_audit table. Enables multi-agent allocation analysis.
+  Fail-open. Runs on every delegate_task call.
+provides_hooks:
+  - post_tool_call
+author: hermes-fork
+no_pip_deps: true

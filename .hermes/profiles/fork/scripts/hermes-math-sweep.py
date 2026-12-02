@@ -23,8 +23,24 @@ def load_module(name, path):
     spec.loader.exec_module(mod)
     return mod
 
-SCRIPTS = Path(os.environ.get("HERMES_HOME", str(Path.home() / ".hermes"))) / "scripts"
-CACHE   = Path(os.environ.get("HERMES_HOME", str(Path.home() / ".hermes"))) / "cache/research"
+# SWEEP-003: resolve sibling scripts from this file's directory, not HERMES_HOME.
+# HERMES_HOME points at the hermes base (~/.hermes), so the fork profile's sweep
+# was loading the *default* profile's hermes-research-sweep.py — edits here never
+# ran. CACHE stays HERMES_HOME-relative: cache is profile data, scripts are code.
+SCRIPTS = Path(__file__).resolve().parent
+
+# CACHE-004: resolve cache under the profile root, not HERMES_HOME base.
+# The pipeline writes CACHE_DIR = _profile_root/cache/research and checks for
+# freshness there. If we write to HERMES_HOME/cache/research the pipeline sees
+# stale files and re-runs interpreters on old data.
+_hh = Path(os.environ.get("HERMES_HOME", str(Path.home() / ".hermes")))
+_profile = os.environ.get("HERMES_PROFILE", "fork")
+if _hh.name == _profile or str(_hh).endswith(f"profiles/{_profile}"):
+    _profile_root = _hh
+else:
+    _profile_root = _hh / "profiles" / _profile
+CACHE = _profile_root / "cache" / "research"
+CACHE.mkdir(parents=True, exist_ok=True)
 
 sweep = load_module("sweep",       SCRIPTS / "hermes-research-sweep.py")
 interp = load_module("interpreter", SCRIPTS / "math-paper-interpreter.py")
