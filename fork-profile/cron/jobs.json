@@ -11119,7 +11119,38 @@
       "last_error": null,
       "last_status": null,
       "run_count": 0
+    },
+    {
+      "id": "reasoning-restart-stop",
+      "name": "reasoning-restart-stop",
+      "enabled": true,
+      "schedule": {
+        "kind": "interval",
+        "minutes": 5,
+        "seconds": 300,
+        "display": "every 5m",
+        "interval": 300
+      },
+      "script": "/var/home/rainbow/.hermes/profiles/fork/scripts/reasoning-restart-stop.py",
+      "env": {
+        "HERMES_HOME": "/var/home/rainbow/.hermes",
+        "HERMES_PROFILE": "fork"
+      },
+      "no_agent": true,
+      "profile": "fork",
+      "description": "Snell optimal stopping: synthesize 5 wrong-turn signals into RESTART/MONITOR/CONTINUE",
+      "timeout_seconds": 30,
+      "priority": 3,
+      "deliver": "local",
+      "origin": "wave8-impl",
+      "state": "scheduled",
+      "created_at": "2026-12-03T18:10:52.839666+11:00",
+      "next_run_at": "2026-12-03T18:16:31.607619+11:00",
+      "failure_streak": 0,
+      "last_error": null,
+      "last_status": null,
+      "run_count": 0
     }
   ],
-  "updated_at": "2026-12-03T17:58:01.111937+11:00"
+  "updated_at": "2026-12-03T18:10:52.839666+11:00"
 }
