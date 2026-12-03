@@ -1,8 +1,13 @@
 """reasoning-budget-gate — pre_llm_call complexity budget hint.
 
 Classifies user_message via reasoning-complexity-classifier.py (classify)
-and injects a brief REASONING BUDGET hint for L2/L3 only. L0/L1 inject
-nothing. Fail-open (never raises into host). Stdlib only.
+and injects reasoning guidance per complexity level:
+  L0/L1 → "stop-thinking" cap (Gema et al. arXiv:2507.14417: extra tokens hurt
+            simple tasks; 3.16%/1k accuracy DROP on o1-mini)
+  L2/L3 → budget hint + F-CoT fact-extraction prefix (DFKI arXiv:2511.22176:
+            dump <info> facts first, CoT only over that block; 2-3x fewer tokens)
+
+Fail-open (never raises into host). Stdlib only.
 
 pre_llm_call fires on every LLM call in a turn: classify only on
 is_first_turn=True or when session+turn fingerprint changes. Cache by
@@ -27,9 +32,23 @@ logger = logging.getLogger("reasoning-budget-gate")
 ISS_GAIN = 0.3
 EPS_DP = 0.0
 
-HINT_MAX = 50
+HINT_MAX = 200          # raised from 50: F-CoT prefix needs more room
 CLASSIFY_TIMEOUT_CAP = 2.0
 MAX_TASK_CHARS = 4000
+
+# L0/L1: inverse-scaling stop hint (Gema et al. arXiv:2507.14417)
+# Adding thinking tokens to simple tasks causes accuracy drops of ~3.16%/1k tokens.
+_STOP_HINT = (
+    "This is a simple task. Answer directly without extended reasoning "
+    "— extra thinking degrades accuracy on straightforward questions."
+)
+
+# L2/L3: F-CoT fact-extraction prefix (DFKI/TU Darmstadt arXiv:2511.22176)
+# Extract structured facts first, then reason only over that block; 2-3x fewer tokens.
+_FCOT_PREFIX = (
+    "Before reasoning, list key facts as: <info>fact1</info><info>fact2</info>... "
+    "then reason only over those facts."
+)
 
 _TIMEOUT = CLASSIFY_TIMEOUT_CAP
 _CACHE: dict[str, dict[str, Any]] = {}
@@ -103,16 +122,21 @@ def _norm_level(val: Any) -> str:
 
 
 def _build_hint(level: str, budget: Any, strategy: Any) -> str:
+    """Build injection hint per level.
+
+    L0/L1: stop-thinking note (Gema inverse scaling).
+    L2/L3: budget token count + F-CoT fact-extraction prefix (DFKI arXiv:2511.22176).
+    """
+    if level in {"L0", "L1"}:
+        return _STOP_HINT[:HINT_MAX]
+    # L2/L3
     try:
         b = int(budget)
     except (TypeError, ValueError):
         b = 1200 if level == "L2" else 3000
     strat = str(strategy or ("reflect" if level == "L2" else "deliberate")).strip()
-    hint = f"Complexity: {level} ({b} tok). Strategy: {strat}."
-    if len(hint) <= HINT_MAX:
-        return hint
-    hint = f"{level} ({b} tok) {strat}"
-    return hint[:HINT_MAX]
+    core = f"[{level} {b}tok {strat}] {_FCOT_PREFIX}"
+    return core[:HINT_MAX]
 
 
 def _parse_json(stdout: str) -> dict[str, Any] | None:
@@ -209,7 +233,7 @@ def on_pre_llm_call(
         level = _norm_level(result.get("level"))
         budget = result.get("budget_tokens")
         strategy = result.get("strategy")
-        inject = level in {"L2", "L3"}
+        inject = level in {"L0", "L1", "L2", "L3"}  # all levels now get hints
         hint = _build_hint(level, budget, strategy) if inject else ""
         _append_jsonl({
             "ts": time.time(),
