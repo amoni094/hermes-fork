@@ -107,24 +107,30 @@ def _load_advisory() -> dict:
         except Exception:
             pass
 
-        # Merge overthinking alarm if available and from this session
+                # Merge overthinking alarm if available and from this session
         try:
             ot_path = _overthink_path()
             if ot_path.is_file():
                 ot = json.loads(ot_path.read_text(encoding="utf-8", errors="replace"))
-                if isinstance(ot, dict) and ot.get("overthinking_detected"):
-                    # Overthinking detected — inject verification hint
-                    if advisory.get("advisory") not in ("alarm",):
-                        advisory["advisory"] = advisory.get("advisory") or "warn"
-                    advisory["overthinking"] = True
-                    advisory["overthink_reversals"] = ot.get("reversals", 0)
-                    # Prepend overthinking note to remedy
-                    ot_note = (
-                        f"[OVERTHINKING] {ot.get('recommendation', 'Answer was revised without new evidence. Verify before accepting.')} "
-                    )
-                    existing_remedy = advisory.get("remedy", "")
-                    if ot_note not in existing_remedy:
-                        advisory["remedy"] = ot_note + existing_remedy
+                if isinstance(ot, dict):
+                    ot_triggered = ot.get("overthinking_detected") or ot.get("low_certainty")
+                    if ot_triggered:
+                        # Overthinking or low-certainty detected — inject verification hint
+                        if advisory.get("advisory") not in ("alarm",):
+                            advisory["advisory"] = advisory.get("advisory") or "warn"
+                        advisory["overthinking"] = bool(ot.get("overthinking_detected"))
+                        advisory["low_certainty"] = bool(ot.get("low_certainty"))
+                        advisory["overthink_reversals"] = ot.get("reversals", 0)
+                        # Build note from available signals
+                        notes = []
+                        if ot.get("overthinking_detected"):
+                            notes.append(f"[OVERTHINKING] {ot.get('recommendation', 'Answer was revised without new evidence. Verify before accepting.')}")
+                        if ot.get("low_certainty"):
+                            notes.append(f"[LOW-CERTAINTY] certainty_score={ot.get('certainty_score', 0.0):.2f} — trace reached budget without commitment. Abstain or escalate.")
+                        ot_note = " ".join(notes) + " "
+                        existing_remedy = advisory.get("remedy", "")
+                        if ot_note not in existing_remedy:
+                            advisory["remedy"] = ot_note + existing_remedy
         except Exception:
             pass
 

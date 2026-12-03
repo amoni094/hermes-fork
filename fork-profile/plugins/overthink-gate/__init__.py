@@ -145,6 +145,19 @@ def on_post_llm_call(
         overthinking = result.get("overthinking_detected", False)
         reversals = result.get("reversals_after_commitment", 0)
 
+        # Also run certainty probe (arXiv:2509.07820)
+        certainty_decision = ""
+        certainty_score = 0.0
+        try:
+            probe_fn = getattr(mod, "cmd_certainty_probe", None)
+            if probe_fn is not None:
+                probe_result = probe_fn(trace)
+                if isinstance(probe_result, dict):
+                    certainty_decision = str(probe_result.get("decision", ""))
+                    certainty_score = float(probe_result.get("certainty_score", 0.0))
+        except Exception:
+            pass
+
         payload = {
             "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
             "session_id": sid,
@@ -154,6 +167,10 @@ def on_post_llm_call(
             "has_commitment": bool(result.get("has_commitment", False)),
             "has_new_evidence": bool(result.get("has_new_evidence_after_commitment", False)),
             "recommendation": str(result.get("recommendation", "")),
+            # Certainty probe fields
+            "certainty_decision": certainty_decision,
+            "certainty_score": certainty_score,
+            "low_certainty": certainty_decision == "ABSTAIN",
         }
 
         if overthinking:
