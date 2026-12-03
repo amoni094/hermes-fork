@@ -1143,8 +1143,19 @@ def _route_named_profile_dashboard(
         f"Routing to the machine dashboard (profile '{_launch_profile}' "
         f"preselected). Use --isolated for a dedicated per-profile server."
     )
-    reexec_argv = [
-        sys.executable, "-m", "hermes_cli.main",
+    # Re-exec through the hermes launcher so sys.path is pinned to this install.
+    # `python -m hermes_cli.main` puts cwd first; a shadow checkout there (this
+    # machine's $HOME is one) hides the install and PM boot fails with
+    # "no dependency environment is committed".
+    from hermes_cli.relaunch import resolve_hermes_bin
+    bin_path = resolve_hermes_bin()
+    if bin_path:
+        reexec_argv = [bin_path]
+    else:
+        from hermes_cli.main import PROJECT_ROOT
+        os.chdir(PROJECT_ROOT)
+        reexec_argv = [sys.executable, "-m", "hermes_cli.main"]
+    reexec_argv += [
         "-p", "default",
         # Preserve the lean serve path so a named-profile `serve` doesn't
         # silently rebuild the UI as `dashboard`.
@@ -1183,7 +1194,7 @@ def _route_named_profile_dashboard(
         from hermes_cli.cpu_profile import write_cpu_profile
 
         write_cpu_profile()  # exec skips atexit
-        os.execvpe(sys.executable, reexec_argv, env)
+        os.execvpe(reexec_argv[0], reexec_argv, env)
 
 
 def _resolve_dashboard_web_dist(args, _headless_backend: bool) -> None:

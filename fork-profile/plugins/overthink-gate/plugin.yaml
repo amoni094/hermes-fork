@@ -1,0 +1,16 @@
+name: overthink-gate
+version: "1.0.0"
+description: >
+  post_llm_call: checks reasoning traces for overthinking (answer reversals without
+  new evidence per arXiv:2604.10739). Writes cache/overthink-gate.json.
+  wrong-turn-gate reads this on the next pre_llm_call turn to inject a verification hint.
+  ISS_GAIN=0.15. Fail-open. Requires token-budget-controller.py in hermes-scripts.
+provides_hooks:
+  - post_llm_call
+hooks:
+  - post_llm_call
+settings:
+  enabled: true
+  min_trace_length: 200
+  check_cooldown_seconds: 90
+  iss_gain: 0.15

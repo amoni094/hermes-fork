@@ -1,0 +1,14 @@
+name: reasoning-budget-gate
+version: "1.0.0"
+description: >
+  pre_llm_call: classify user_message via reasoning-complexity-classifier.py
+  and inject a brief L2/L3 reasoning-budget hint (<=50 chars). L0/L1 inject
+  nothing. Fail-open. ISS_GAIN=0.3.
+provides_hooks:
+  - pre_llm_call
+hooks:
+  - pre_llm_call
+settings:
+  enabled: true
+  timeout_seconds: 2
+  iss_gain: 0.3

@@ -1,0 +1,260 @@
+"""wrong-turn-gate — pre_llm_call plugin that injects a spinning/wrong-turn
+advisory into the LLM context when cache/wrong-turn-advisor.json reports
+an elevated advisory level.
+
+Closes the loop:
+  wrong-turn-advisor.py (cron, every 5m) → cache/wrong-turn-advisor.json
+  → this plugin (pre_llm_call) → injects hint into user message → LLM adjusts
+
+Advisory levels and hints:
+  watch  → mild hint: "Consider narrowing tool use."
+  warn   → medium hint with remedy from advisory
+  alarm  → strong hint: "[SPINNING ALARM] <remedy>"
+
+ISS_GAIN = 0.25 (Sontag small-gain; fail-open).
+Stdlib only. Never raises into host.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import os
+import time
+from pathlib import Path
+from typing import Any
+from datetime import UTC
+
+logger = logging.getLogger("wrong-turn-gate")
+
+ISS_GAIN = 0.25
+EPS_DP = 0.0
+
+# Advisory freshness: ignore advisories older than this many seconds (10 minutes)
+ADVISORY_MAX_AGE_SECS = 600
+
+# Advisory levels that trigger injection
+ADVISORY_INJECT_LEVELS = frozenset({"warn", "alarm"})
+ADVISORY_WATCH_LEVEL   = "watch"
+
+# Max hint chars to avoid bloating context
+HINT_MAX = 120
+
+# Per-session: don't inject more than once per turn to avoid alert fatigue
+# Keyed by session_id; value = last injection timestamp
+_LAST_INJECT: dict[str, float] = {}
+_INJECT_COOLDOWN_SECS = 300  # 5 minutes cooldown per session
+
+
+def _hermes_root() -> Path:
+    hh = os.environ.get("HERMES_HOME", "").strip()
+    base = Path(hh).expanduser() if hh else Path.home() / ".hermes"
+    if base.parent.name == "profiles":
+        return base.parent.parent
+    return base
+
+
+def _profile_root() -> Path:
+    hh = os.environ.get("HERMES_HOME", "").strip()
+    base = Path(hh).expanduser() if hh else Path.home() / ".hermes"
+    if base.parent.name == "profiles":
+        return base
+    profile = os.environ.get("HERMES_PROFILE", "fork").strip() or "fork"
+    return base / "profiles" / profile
+
+
+def _advisory_path() -> Path:
+    return _profile_root() / "cache" / "wrong-turn-advisor.json"
+
+
+def _sprt_alarm_path() -> Path:
+    """Secondary SPRT signal from loop-wald-sprt.py (cron, every 3m)."""
+    return _profile_root() / "cache" / "loop-wald-sprt-alarm.json"
+
+
+def _overthink_path() -> Path:
+    """Overthinking signal from overthink-gate.py (post_llm_call)."""
+    return _profile_root() / "cache" / "overthink-gate.json"
+
+
+def _load_advisory() -> dict:
+    """Load the advisory JSON, merging in SPRT alarm signal if present. Returns empty dict on any failure."""
+    try:
+        path = _advisory_path()
+        if not path.is_file():
+            advisory = {}
+        else:
+            raw = path.read_text(encoding="utf-8", errors="replace")
+            obj = json.loads(raw)
+            advisory = obj if isinstance(obj, dict) else {}
+
+        # Merge SPRT alarm if available and fresh
+        try:
+            sprt_path = _sprt_alarm_path()
+            if sprt_path.is_file():
+                sprt = json.loads(sprt_path.read_text(encoding="utf-8", errors="replace"))
+                if isinstance(sprt, dict) and sprt.get("decision") == "ABANDON":
+                    # SPRT declares spinning — upgrade advisory level
+                    if advisory.get("advisory") not in ("alarm", "warn"):
+                        advisory["advisory"] = "warn"
+                        advisory["remedy"] = advisory.get("remedy") or (
+                            "[SPRT] Wald test detected unproductive tool sequence (LLR→B). "
+                            "Change approach or answer from current evidence."
+                        )
+                        advisory.setdefault("spinning_score", 0.35)
+                    # Even if already alarm, record sprt signal
+                    advisory["sprt_decision"] = "ABANDON"
+                    advisory["sprt_llr"] = sprt.get("llr", 0.0)
+        except Exception:
+            pass
+
+        # Merge overthinking alarm if available and from this session
+        try:
+            ot_path = _overthink_path()
+            if ot_path.is_file():
+                ot = json.loads(ot_path.read_text(encoding="utf-8", errors="replace"))
+                if isinstance(ot, dict) and ot.get("overthinking_detected"):
+                    # Overthinking detected — inject verification hint
+                    if advisory.get("advisory") not in ("alarm",):
+                        advisory["advisory"] = advisory.get("advisory") or "warn"
+                    advisory["overthinking"] = True
+                    advisory["overthink_reversals"] = ot.get("reversals", 0)
+                    # Prepend overthinking note to remedy
+                    ot_note = (
+                        f"[OVERTHINKING] {ot.get('recommendation', 'Answer was revised without new evidence. Verify before accepting.')} "
+                    )
+                    existing_remedy = advisory.get("remedy", "")
+                    if ot_note not in existing_remedy:
+                        advisory["remedy"] = ot_note + existing_remedy
+        except Exception:
+            pass
+
+        return advisory
+    except Exception as exc:
+        logger.debug("wrong-turn-gate: advisory load failed: %s", exc)
+        return {}
+
+
+def _is_fresh(advisory: dict) -> bool:
+    """True if the advisory was written recently enough to be relevant."""
+    ts_str = advisory.get("ts", "")
+    if not ts_str:
+        return False
+    try:
+        from datetime import datetime, timezone, timedelta
+        ts = datetime.fromisoformat(str(ts_str))
+        age = (datetime.now(UTC) - ts).total_seconds()
+        return age <= ADVISORY_MAX_AGE_SECS
+    except Exception:
+        return False
+
+
+def _build_hint(advisory: dict) -> str:
+    level = str(advisory.get("advisory", "nominal")).lower()
+    remedy = str(advisory.get("remedy", "")).strip()
+    score = advisory.get("spinning_score", 0.0)
+    cycle = advisory.get("cycle_period")
+
+    if level == "alarm":
+        prefix = "[SPINNING ALARM]"
+        if remedy:
+            hint = f"{prefix} {remedy}"
+        elif cycle:
+            hint = f"{prefix} Circular tool pattern (period {cycle}). Restart approach."
+        else:
+            hint = f"{prefix} Spinning detected. Answer from current evidence."
+    elif level == "warn":
+        prefix = "[WRONG TURN WARNING]"
+        if remedy:
+            hint = f"{prefix} {remedy}"
+        else:
+            hint = f"{prefix} Repeated tool pattern (score {score:.2f}). Narrow scope."
+    elif level == "watch":
+        hint = "[Note] Mild tool repetition. Prefer fewer probes."
+    else:
+        return ""
+
+    return hint[:HINT_MAX]
+
+
+def _in_cooldown(session_id: str) -> bool:
+    last = _LAST_INJECT.get(session_id, 0.0)
+    return (time.time() - last) < _INJECT_COOLDOWN_SECS
+
+
+def _record_inject(session_id: str) -> None:
+    _LAST_INJECT[session_id] = time.time()
+    # Prune stale entries (keep at most 100 sessions)
+    if len(_LAST_INJECT) > 100:
+        oldest = sorted(_LAST_INJECT.items(), key=lambda kv: kv[1])
+        for k, _ in oldest[:20]:
+            _LAST_INJECT.pop(k, None)
+
+
+def on_pre_llm_call(
+    *,
+    session_id: str = "",
+    is_first_turn: bool = False,
+    agent: Any = None,
+    **_kwargs: Any,
+) -> dict | None:
+    """Inject a wrong-turn hint if the advisory is elevated. Fail-open."""
+    try:
+        sid = str(session_id or "")
+
+        # Skip if in cooldown (avoid alert fatigue)
+        if sid and _in_cooldown(sid):
+            return None
+
+        advisory = _load_advisory()
+        if not advisory:
+            return None
+
+        # Check if advisory is for this session (or any session if no session_id)
+        adv_session = str(advisory.get("session_id", ""))
+        if sid and adv_session and adv_session != sid:
+            # Advisory is for a different session — only inject if alarm level
+            level = str(advisory.get("advisory", "nominal")).lower()
+            if level != "alarm":
+                return None
+
+        # Check freshness
+        if not _is_fresh(advisory):
+            return None
+
+        # Check advisory level
+        level = str(advisory.get("advisory", "nominal")).lower()
+        if level not in ADVISORY_INJECT_LEVELS and level != ADVISORY_WATCH_LEVEL:
+            return None
+
+        # Only inject warn/alarm (watch is too noisy)
+        if level not in ADVISORY_INJECT_LEVELS:
+            return None
+
+        hint = _build_hint(advisory)
+        if not hint:
+            return None
+
+        if sid:
+            _record_inject(sid)
+
+        logger.info(
+            "wrong-turn-gate: injecting %s hint (score=%.2f, session=%s)",
+            level, advisory.get("spinning_score", 0.0), sid[:16] if sid else "?",
+        )
+        return {"context": hint}
+
+    except Exception as exc:
+        logger.debug("wrong-turn-gate: on_pre_llm_call suppressed: %s", exc)
+        return None
+
+
+def register(ctx: Any) -> None:
+    """Register pre_llm_call. Fail-open."""
+    try:
+        if not ctx.get_config("enabled", True):
+            logger.info("wrong-turn-gate: disabled via config; not registering")
+            return
+        ctx.register_hook("pre_llm_call", on_pre_llm_call)
+        logger.debug("wrong-turn-gate: registered pre_llm_call hook")
+    except Exception as exc:
+        logger.warning("wrong-turn-gate: failed to register: %s", exc)

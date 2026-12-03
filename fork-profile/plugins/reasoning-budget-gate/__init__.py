@@ -1,0 +1,269 @@
+"""reasoning-budget-gate — pre_llm_call complexity budget hint.
+
+Classifies user_message via reasoning-complexity-classifier.py (classify)
+and injects a brief REASONING BUDGET hint for L2/L3 only. L0/L1 inject
+nothing. Fail-open (never raises into host). Stdlib only.
+
+pre_llm_call fires on every LLM call in a turn: classify only on
+is_first_turn=True or when session+turn fingerprint changes. Cache by
+session_id + user_message_hash.
+
+ISS_GAIN = 0.3 (Sontag small-gain; must stay <= 0.5).
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+from typing import Any
+
+logger = logging.getLogger("reasoning-budget-gate")
+
+ISS_GAIN = 0.3
+EPS_DP = 0.0
+
+HINT_MAX = 50
+CLASSIFY_TIMEOUT_CAP = 2.0
+MAX_TASK_CHARS = 4000
+
+_TIMEOUT = CLASSIFY_TIMEOUT_CAP
+_CACHE: dict[str, dict[str, Any]] = {}
+_LAST_FP: dict[str, str] = {}
+
+
+def _hermes_root() -> Path:
+    hh = os.environ.get("HERMES_HOME", "").strip()
+    base = Path(hh).expanduser() if hh else Path.home() / ".hermes"
+    if base.parent.name == "profiles":
+        return base.parent.parent
+    return base
+
+
+def _profile_root() -> Path:
+    hh = os.environ.get("HERMES_HOME", "").strip()
+    base = Path(hh).expanduser() if hh else Path.home() / ".hermes"
+    if base.parent.name == "profiles":
+        return base
+    profile = os.environ.get("HERMES_PROFILE", "fork").strip() or "fork"
+    return base / "profiles" / profile
+
+
+def _classifier_script() -> Path | None:
+    root = _hermes_root()
+    prof = _profile_root()
+    for p in (
+        root / "hermes-scripts" / "reasoning-complexity-classifier.py",
+        prof / "scripts" / "reasoning-complexity-classifier.py",
+        root / "scripts" / "reasoning-complexity-classifier.py",
+    ):
+        try:
+            if p.is_file():
+                return p
+        except OSError:
+            continue
+    return None
+
+
+def _log_path() -> Path:
+    return _profile_root() / "cache" / "reasoning-budget-gate.jsonl"
+
+
+def _append_jsonl(rec: dict[str, Any]) -> None:
+    """POSIX O_APPEND of a short line is atomic (< PIPE_BUF)."""
+    path = _log_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    line = json.dumps(rec, ensure_ascii=False, separators=(",", ":")) + "\n"
+    fd = os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o644)
+    try:
+        os.write(fd, line.encode("utf-8"))
+    finally:
+        os.close(fd)
+
+
+def _msg_hash(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8", errors="replace")).hexdigest()[:16]
+
+
+def _norm_level(val: Any) -> str:
+    s = str(val or "").strip().upper()
+    if s in {"0", "L0"}:
+        return "L0"
+    if s in {"1", "L1"}:
+        return "L1"
+    if s in {"2", "L2"}:
+        return "L2"
+    if s in {"3", "L3"}:
+        return "L3"
+    return ""
+
+
+def _build_hint(level: str, budget: Any, strategy: Any) -> str:
+    try:
+        b = int(budget)
+    except (TypeError, ValueError):
+        b = 1200 if level == "L2" else 3000
+    strat = str(strategy or ("reflect" if level == "L2" else "deliberate")).strip()
+    hint = f"Complexity: {level} ({b} tok). Strategy: {strat}."
+    if len(hint) <= HINT_MAX:
+        return hint
+    hint = f"{level} ({b} tok) {strat}"
+    return hint[:HINT_MAX]
+
+
+def _parse_json(stdout: str) -> dict[str, Any] | None:
+    s = (stdout or "").strip()
+    if not s:
+        return None
+    try:
+        obj = json.loads(s)
+        return obj if isinstance(obj, dict) else None
+    except json.JSONDecodeError:
+        start, end = s.find("{"), s.rfind("}")
+        if start >= 0 and end > start:
+            obj = json.loads(s[start : end + 1])
+            return obj if isinstance(obj, dict) else None
+    return None
+
+
+def _run_classifier(task: str) -> dict[str, Any] | None:
+    script = _classifier_script()
+    if script is None:
+        return None
+    clipped = task if len(task) <= MAX_TASK_CHARS else task[:MAX_TASK_CHARS]
+    timeout = min(CLASSIFY_TIMEOUT_CAP, max(0.1, float(_TIMEOUT)))
+    proc = subprocess.run(
+        [sys.executable, str(script), "classify", "--task", clipped],
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+        check=False,
+    )
+    if proc.returncode != 0:
+        return None
+    return _parse_json(proc.stdout)
+
+
+def _should_classify(session_id: str, is_first_turn: bool, turn_id: str, msg_hash: str) -> bool:
+    fp = turn_id if turn_id else msg_hash
+    last = _LAST_FP.get(session_id)
+    if last == fp:
+        return False
+    if is_first_turn:
+        return True
+    # Later turns: classify only when turn_id (or message) changed.
+    return bool(fp) and fp != last
+
+
+def on_pre_llm_call(
+    user_message: str = "",
+    session_id: str = "",
+    is_first_turn: bool = False,
+    model: str = "",
+    **kwargs: Any,
+) -> dict:
+    """Inject a <=50-char L2/L3 reasoning-budget hint. Fail-open."""
+    try:
+        if not isinstance(user_message, str):
+            user_message = str(user_message or "")
+        text = user_message.strip()
+        if not text:
+            return {}
+        sid = str(session_id or "")
+        turn_id = str(kwargs.get("turn_id") or "")
+        h = _msg_hash(text)
+        if not _should_classify(sid, bool(is_first_turn), turn_id, h):
+            return {}
+
+        cache_key = f"{sid}:{h}"
+        cached = cache_key in _CACHE
+        result: dict[str, Any] | None
+        if cached:
+            result = _CACHE[cache_key]
+        else:
+            result = _run_classifier(text)
+            if result is None:
+                if sid:
+                    _LAST_FP[sid] = turn_id if turn_id else h
+                _append_jsonl({
+                    "ts": time.time(),
+                    "session_id": sid,
+                    "turn_id": turn_id,
+                    "msg_hash": h,
+                    "level": "",
+                    "injected": False,
+                    "cached": False,
+                    "error": "classify_failed",
+                })
+                return {}
+            _CACHE[cache_key] = result
+
+        fp = turn_id if turn_id else h
+        if sid:
+            _LAST_FP[sid] = fp
+
+        level = _norm_level(result.get("level"))
+        budget = result.get("budget_tokens")
+        strategy = result.get("strategy")
+        inject = level in {"L2", "L3"}
+        hint = _build_hint(level, budget, strategy) if inject else ""
+        _append_jsonl({
+            "ts": time.time(),
+            "session_id": sid,
+            "turn_id": turn_id,
+            "msg_hash": h,
+            "level": level,
+            "budget_tokens": budget,
+            "strategy": strategy,
+            "injected": inject,
+            "hint": hint,
+            "cached": cached,
+            "model": str(model or ""),
+            "iss_gain": ISS_GAIN,
+            "error": None,
+        })
+        if not inject:
+            return {}
+        return {"context": hint}
+    except subprocess.TimeoutExpired:
+        try:
+            sid = str(session_id or "")
+            turn_id = str(kwargs.get("turn_id") or "")
+            if sid:
+                _LAST_FP[sid] = turn_id or _msg_hash(str(user_message or ""))
+            _append_jsonl({
+                "ts": time.time(),
+                "session_id": sid,
+                "injected": False,
+                "error": "timeout",
+            })
+        except Exception:
+            pass
+        return {}
+    except Exception as exc:
+        logger.debug("reasoning-budget-gate: suppressed: %s", exc)
+        return {}
+
+
+def register(ctx: Any) -> None:
+    """Register pre_llm_call. Fail-open on registration error."""
+    try:
+        global _TIMEOUT
+        if not ctx.get_config("enabled", True):
+            logger.info("reasoning-budget-gate: disabled via config; not registering")
+            return
+        try:
+            _TIMEOUT = min(
+                CLASSIFY_TIMEOUT_CAP,
+                max(0.1, float(ctx.get_config("timeout_seconds", CLASSIFY_TIMEOUT_CAP) or CLASSIFY_TIMEOUT_CAP)),
+            )
+        except Exception:
+            _TIMEOUT = CLASSIFY_TIMEOUT_CAP
+        ctx.register_hook("pre_llm_call", on_pre_llm_call)
+        logger.debug("reasoning-budget-gate: registered pre_llm_call hook")
+    except Exception as exc:
+        logger.warning("reasoning-budget-gate: failed to register: %s", exc)
