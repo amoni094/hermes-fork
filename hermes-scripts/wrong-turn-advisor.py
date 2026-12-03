@@ -330,6 +330,7 @@ def analyze(cache: Path) -> dict:
         'spinning_score': 0.0,
         'cycle_period': None,
         'duplicate_ratio': 0.0,
+        'redundant_ratio': 0.0,
         'remedy': 'No spinning pattern detected.',
         'tool_sequence_last_10': [],
         'duplicate_count': 0,
@@ -370,6 +371,7 @@ def analyze(cache: Path) -> dict:
         # Also check the new 'redundant' field if present (from enhanced turn-behavior-collector)
         # This is more accurate than duplicate_ratio computed from call keys
         redundant_flagged = sum(1 for r in sess_rows if r.get('redundant') is True)
+        redundant_ratio = 0.0
         if redundant_flagged > 0 and n_calls > 0:
             redundant_ratio = redundant_flagged / n_calls
             # Take the max of both signals
@@ -443,6 +445,7 @@ def analyze(cache: Path) -> dict:
             'spinning_score': round(score, 4),
             'cycle_period': cycle_period,
             'duplicate_ratio': round(duplicate_ratio, 4),
+            'redundant_ratio': round(redundant_ratio, 4),
             'remedy': remedy,
             'tool_sequence_last_10': tool_names[-10:],
             'duplicate_count': int(duplicate_count),

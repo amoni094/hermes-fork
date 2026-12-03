@@ -37,7 +37,7 @@ ADVISORY_INJECT_LEVELS = frozenset({"warn", "alarm"})
 ADVISORY_WATCH_LEVEL   = "watch"
 
 # Max hint chars to avoid bloating context
-HINT_MAX = 120
+HINT_MAX = 200
 
 # Per-session: don't inject more than once per turn to avoid alert fatigue
 # Keyed by session_id; value = last injection timestamp
@@ -89,6 +89,11 @@ def _kl_path() -> Path:
 def _restart_path() -> Path:
     """Snell optimal stopping signal from reasoning-restart-stop.py (cron)."""
     return _profile_root() / "cache" / "reasoning-restart-stop.json"
+
+
+def _prm_alarm_path() -> Path:
+    """PRM alarm signal from prm-gate (per tool call)."""
+    return _profile_root() / "cache" / "prm-gate-alarm.json"
 
 
 def _load_advisory() -> dict:
@@ -177,6 +182,21 @@ def _load_advisory() -> dict:
                     kl_note = f"[OFF-TRACK KL={kl_val:.2f}nats] Tool distribution diverges from productive sessions. "
                     advisory["remedy"] = kl_note + advisory.get("remedy", "")
                     advisory["kl_alarm"] = True
+        except Exception:
+            pass
+
+        # Merge PRM alarm signal (prm-gate plugin)
+        try:
+            prm_p = _prm_alarm_path()
+            if prm_p.is_file():
+                prm_d = json.loads(prm_p.read_text(encoding="utf-8", errors="replace"))
+                if isinstance(prm_d, dict) and prm_d.get("alarm"):
+                    if advisory.get("advisory") not in ("alarm",):
+                        advisory["advisory"] = "warn"
+                    mean_prm = prm_d.get("mean_prm", 0.0)
+                    prm_note = f"[PRM-ALARM mean={mean_prm:.2f}] Step reward below threshold. "
+                    advisory["remedy"] = prm_note + advisory.get("remedy", "")
+                    advisory["prm_alarm"] = True
         except Exception:
             pass
 

@@ -172,13 +172,16 @@ def _maybe_write(sid: str, payload: dict, alarm: bool) -> None:
     now = time.time()
     if (now - _LAST_WRITE.get(sid, 0.0)) < WRITE_COOLDOWN_SECS:
         return
-    _LAST_WRITE[sid] = now
     cache = _cache()
-    _atomic_write(cache / "prm-gate.json", payload)
     alarm_path = cache / "prm-gate-alarm.json"
-    if alarm:
-        _atomic_write(alarm_path, payload)
-    else:
+    try:
+        _atomic_write(cache / "prm-gate.json", payload)
+        if alarm:
+            _atomic_write(alarm_path, payload)
+    except Exception:
+        return
+    _LAST_WRITE[sid] = now
+    if not alarm:
         try:
             if alarm_path.is_file():
                 prev = json.loads(alarm_path.read_text(encoding="utf-8", errors="replace"))
