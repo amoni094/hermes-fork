@@ -86,6 +86,11 @@ def _kl_path() -> Path:
     return _profile_root() / "cache" / "ontrack-kl-alarm.json"
 
 
+def _restart_path() -> Path:
+    """Snell optimal stopping signal from reasoning-restart-stop.py (cron)."""
+    return _profile_root() / "cache" / "reasoning-restart-stop.json"
+
+
 def _load_advisory() -> dict:
     """Load the advisory JSON, merging in SPRT alarm signal if present. Returns empty dict on any failure."""
     try:
@@ -172,6 +177,27 @@ def _load_advisory() -> dict:
                     kl_note = f"[OFF-TRACK KL={kl_val:.2f}nats] Tool distribution diverges from productive sessions. "
                     advisory["remedy"] = kl_note + advisory.get("remedy", "")
                     advisory["kl_alarm"] = True
+        except Exception:
+            pass
+
+        # Merge Snell optimal stopping signal (reasoning-restart-stop.py)
+        try:
+            rs_p = _restart_path()
+            if rs_p.is_file():
+                rs = json.loads(rs_p.read_text(encoding="utf-8", errors="replace"))
+                if isinstance(rs, dict) and rs.get("decision") in ("RESTART", "MONITOR"):
+                    decision = rs.get("decision")
+                    snell = rs.get("snell_score", 0.0)
+                    if decision == "RESTART":
+                        advisory["advisory"] = "alarm"
+                        rs_note = f"[SNELL-RESTART score={snell:.2f}] Optimal stopping boundary reached; continuing is counterproductive. "
+                    else:
+                        if advisory.get("advisory") not in ("alarm",):
+                            advisory["advisory"] = "warn"
+                        rs_note = f"[SNELL-MONITOR score={snell:.2f}] Approaching stopping boundary. "
+                    advisory["remedy"] = rs_note + advisory.get("remedy", "")
+                    advisory["snell_alarm"] = True
+                    advisory["snell_score"] = snell
         except Exception:
             pass
 
