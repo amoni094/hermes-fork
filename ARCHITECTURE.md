@@ -600,6 +600,7 @@ Covers the fork profile plus shared `~/.hermes/hermes-scripts/` canonicals.
 | `loop-pid-synthetic-step.py` | loop-pid-synthetic-step.py — Bootstrap PID history for Lyapunov/ISS eval. | --self-test | cache/loop-pid-state.json |
 | `loop-pid.py` | Discrete PID controller for agent retry/refinement loops. | CLI | cache/loop-pid-state.json |
 | `loop-rollout-horizon.py` | loop-rollout-horizon.py — Bertsekas one-step rollout when PID model fails. | --self-test | cache/loop-pid-state.json, cache/loop-rollout-horizon.json |
+| `loop-wald-sprt.py` | loop-wald-sprt.py — Wald SPRT wrong-turn halter on redundant tool sequences. | --self-test | cache/turn-behavior.jsonl, cache/loop-wald-sprt-alarm.json |
 | `ltl-promotion-invariant.py` | ltl-promotion-invariant.py — Clarke LTL G(PROMOTE -> failure_observable). | --self-test | cache/ltl-promotion-invariant.json |
 | `lyapunov-analysis.py` | KHALIL-3: Lyapunov stability analysis for Hermes agent loops. | CLI |  |
 | `magnitude-mirage-calibrator.py` | magnitude-mirage-calibrator.py | CLI |  |
@@ -959,6 +960,7 @@ Runpy two-tier wrappers delegate to `hermes-scripts/<name>.py` when present. Wra
 | `loop-pid-synthetic-step.py` | Fork profile wrapper: delegates to hermes-scripts/loop-pid-synthetic-step.py | runpy-wrapper |
 | `loop-pid.py` | Thin runpy delegate — forwards to canonical hermes-scripts/loop-pid.py. | runpy-wrapper |
 | `loop-rollout-horizon.py` | Fork profile wrapper: delegates to hermes-scripts/loop-rollout-horizon.py | runpy-wrapper |
+| `loop-wald-sprt.py` | Fork profile wrapper: delegates to hermes-scripts implementation. | runpy-wrapper |
 | `ltl-promotion-invariant.py` | Fork profile wrapper: delegates to hermes-scripts/ltl-promotion-invariant.py | runpy-wrapper |
 | `math-paper-interpreter.py` | math-paper-interpreter.py | wrapper+canonical |
 | `mcp-auth-drift-check.py` | mcp-auth-drift-check.py — MCP authorization drift detection | wrapper-only |
@@ -1465,6 +1467,7 @@ Runpy two-tier wrappers delegate to `hermes-scripts/<name>.py` when present. Wra
 | `pid-circle-criterion-0001` | `{'kind': 'interval', 'minutes': 120, 'display': 'every 120m'}` | /var/home/rainbow/.hermes/profiles/fork/scripts/cron-sandboxed/pid-circle-criterion-0001.sh |  |
 | `ltl-promotion-invariant-0001` | `{'kind': 'cron', 'expr': '35 8 * * *', 'display': 'daily 08:35'}` | /var/home/rainbow/.hermes/profiles/fork/scripts/cron-sandboxed/ltl-promotion-invariant-0001.sh |  |
 | `loop-rollout-horizon-0001` | `{'kind': 'interval', 'minutes': 120, 'display': 'every 120m'}` | /var/home/rainbow/.hermes/profiles/fork/scripts/cron-sandboxed/loop-rollout-horizon-0001.sh |  |
+| `loop-wald-sprt` | `{'kind': 'interval', 'minutes': 3, 'display': 'every 3m'}` | /var/home/rainbow/.hermes/profiles/fork/scripts/loop-wald-sprt.py |  |
 | `sprt-measurement-tamper-0001` | `{'kind': 'cron', 'expr': '10 8 * * *', 'display': 'daily 08:10'}` | /var/home/rainbow/.hermes/profiles/fork/scripts/cron-sandboxed/sprt-measurement-tamper-0001.sh |  |
 | `soares-halt-liveness-0001` | `{'kind': 'interval', 'minutes': 120, 'display': 'every 120m'}` | /var/home/rainbow/.hermes/profiles/fork/scripts/cron-sandboxed/soares-halt-liveness-0001.sh |  |
 | `cusum-gain-freeze-0001` | `{'kind': 'interval', 'minutes': 120, 'display': 'every 120m'}` | /var/home/rainbow/.hermes/profiles/fork/scripts/cron-sandboxed/cusum-gain-freeze-0001.sh |  |
@@ -1677,6 +1680,7 @@ Enumerated 350 files (cap 350).
 | `cache/loop-model-comparison.json` | JSON state/report |
 | `cache/loop-pid-state.json` | JSON state/report |
 | `cache/loop-rollout-horizon.json` | JSON state/report |
+| `cache/loop-wald-sprt-alarm.json` | JSON state/report |
 | `cache/loop-stability-composite.json` | JSON state/report |
 | `cache/ltl-promotion-invariant.json` | JSON state/report |
 | `cache/mcp_schema_cache.json` | JSON state/report |
