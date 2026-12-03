@@ -2,8 +2,9 @@ name: reasoning-budget-gate
 version: "1.0.0"
 description: >
   pre_llm_call: classify user_message via reasoning-complexity-classifier.py
-  and inject a brief L2/L3 reasoning-budget hint (<=50 chars). L0/L1 inject
-  nothing. Fail-open. ISS_GAIN=0.3.
+  and inject a brief L2/L3 reasoning-budget hint (<=50 chars). L0/L1: inject
+  stop-thinking note (inverse-scaling). L2/L3: inject F-CoT fact-extraction
+  prefix. Fail-open. ISS_GAIN=0.3.
 provides_hooks:
   - pre_llm_call
 hooks:

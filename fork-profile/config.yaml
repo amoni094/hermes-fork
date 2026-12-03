@@ -311,7 +311,6 @@ plugins:
     - context-pressure-guard
     - decision-audit
     - deductive-verifier
-    - governance-hard-block
     - hindsight
     - jev-compaction
     - jev-turn-evaluator
@@ -329,6 +328,15 @@ plugins:
     - skill-latency-logger
     - billion-context
     - compaction-gate
+    - lambda-tuner
+    - lifecycle-startup
+    - memory-access-decay
+    - reasoning-budget-gate
+    - wrong-turn-gate
+    - overthink-gate
+    - prm-gate
+    - tool-loop-guard
+    - reasoning-spin-detector
   entries:
     cobra-guard:
       settings:
@@ -349,9 +357,6 @@ plugins:
           system: 1.0
           tool_result: 0.55
           user: 0.72
-    governance-hard-block:
-      settings:
-        enabled: false
     tool-auth-gate:
       settings:
         escalate_tools: []
@@ -360,6 +365,40 @@ plugins:
     skill-routing-nudge:
       settings:
         enabled: true
+    compaction-gate:
+      settings:
+        depth_threshold: 1100
+        mdl_min_saving: 0.1
+    lambda-tuner:
+      settings:
+        enabled: true
+    reasoning-budget-gate:
+      settings:
+        enabled: true
+        timeout_seconds: 2
+    wrong-turn-gate:
+      settings:
+        enabled: true
+        hint_max: 200
+    overthink-gate:
+      settings:
+        enabled: true
+    prm-gate:
+      settings:
+        enabled: true
+        write_cooldown_secs: 30
+    tool-loop-guard:
+      settings:
+        enabled: true
+        window: 20
+    reasoning-spin-detector:
+      settings:
+        enabled: true
+    deductive-verifier:
+      settings:
+        block_on_critical: true
+        warn_on_high: true
+        max_eval_ms: 5
   disabled: []
 cron:
   allow_agent_scheduling: false
@@ -389,7 +428,7 @@ hooks:
   pre_compress:
     - command: /var/home/rainbow/.hermes/profiles/fork/hooks/pre-compact.sh
       timeout: 10
-_config_version: 53
+_config_version: 56
 adaptive_reasoning:
   adaptive_sc:
     cost_model: cached
