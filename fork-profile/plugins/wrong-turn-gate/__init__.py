@@ -76,6 +76,16 @@ def _overthink_path() -> Path:
     return _profile_root() / "cache" / "overthink-gate.json"
 
 
+def _pmi_path() -> Path:
+    """PMI proxy signal from wrong-turn-pmi-monitor.py (cron)."""
+    return _profile_root() / "cache" / "wrong-turn-pmi.json"
+
+
+def _kl_path() -> Path:
+    """On-track KL divergence signal from ontrack-kl-detector.py (cron)."""
+    return _profile_root() / "cache" / "ontrack-kl-alarm.json"
+
+
 def _load_advisory() -> dict:
     """Load the advisory JSON, merging in SPRT alarm signal if present. Returns empty dict on any failure."""
     try:
@@ -131,6 +141,37 @@ def _load_advisory() -> dict:
                         existing_remedy = advisory.get("remedy", "")
                         if ot_note not in existing_remedy:
                             advisory["remedy"] = ot_note + existing_remedy
+        except Exception:
+            pass
+
+        # Merge PMI proxy alarm (wrong-turn-pmi-monitor.py)
+        try:
+            pmi_p = _pmi_path()
+            if pmi_p.is_file():
+                pmi = json.loads(pmi_p.read_text(encoding="utf-8", errors="replace"))
+                if isinstance(pmi, dict) and pmi.get("pmi_alarm"):
+                    if advisory.get("advisory") not in ("alarm", "warn"):
+                        advisory["advisory"] = "warn"
+                    score = pmi.get("pmi_proxy_score", 0.0)
+                    pmi_note = f"[INFO-LOSS pmi={score:.2f}] Steps destroying information (null results/redundant). "
+                    advisory["remedy"] = pmi_note + advisory.get("remedy", "")
+                    advisory["pmi_alarm"] = True
+                    advisory.setdefault("spinning_score", score)
+        except Exception:
+            pass
+
+        # Merge on-track KL divergence alarm (ontrack-kl-detector.py)
+        try:
+            kl_p = _kl_path()
+            if kl_p.is_file():
+                kl = json.loads(kl_p.read_text(encoding="utf-8", errors="replace"))
+                if isinstance(kl, dict) and kl.get("status") == "alarm":
+                    if advisory.get("advisory") not in ("alarm",):
+                        advisory["advisory"] = "warn"
+                    kl_val = kl.get("kl_nats", 0.0)
+                    kl_note = f"[OFF-TRACK KL={kl_val:.2f}nats] Tool distribution diverges from productive sessions. "
+                    advisory["remedy"] = kl_note + advisory.get("remedy", "")
+                    advisory["kl_alarm"] = True
         except Exception:
             pass
 
