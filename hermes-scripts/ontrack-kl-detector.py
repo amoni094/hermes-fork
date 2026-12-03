@@ -334,7 +334,7 @@ def self_test() -> int:
         kl = result.get('kl_nats')
         status = result.get('status')
         if kl is None or float(kl) < KL_WARN or status != 'alarm':
-            print('FAIL: expected kl>=1.5 status=alarm got kl=%s status=%s' % (kl, status))
+            print(f'FAIL: expected kl>=1.5 status=alarm got kl={kl} status={status}')
             print(json.dumps(result, default=str, indent=2))
             return 1
 
@@ -344,7 +344,7 @@ def self_test() -> int:
             scratch.mkdir(parents=True, exist_ok=True)
         except Exception:
             scratch = Path(os.environ.get('TMPDIR', '/tmp'))
-        probe = scratch / ('ontrack-kl-probe-%s.jsonl' % int(time.time()))
+        probe = scratch / (f'ontrack-kl-probe-{int(time.time())}.jsonl')
         missing = _read_jsonl(scratch / 'no-such-turn-behavior.jsonl')
         if missing != []:
             print('FAIL: missing jsonl should yield []')
@@ -372,7 +372,7 @@ def self_test() -> int:
 
         # uninformative: near-uniform on-track prior (many tools, equal counts)
         uni_rows = []
-        tools = ['t%d' % i for i in range(12)]
+        tools = [f't{i}' for i in range(12)]
         for si, sid in enumerate(('u0', 'u1', 'u2')):
             for i, tool in enumerate(tools):
                 uni_rows.append(_synth_row(1000 + si * 50 + i, sid, i, tool, True))
@@ -382,13 +382,13 @@ def self_test() -> int:
             rec['_ord'] = i
         uni = compute(uni_rows, min_on_track=3)
         if uni.get('status') != 'uninformative':
-            print('FAIL: expected uninformative got %s kl=%s' % (uni.get('status'), uni.get('kl_nats')))
+            print(f"FAIL: expected uninformative got {uni.get('status')} kl={uni.get('kl_nats')}")
             return 1
 
         print('PASS')
         return 0
     except Exception as exc:
-        print('FAIL: exception %s' % exc)
+        print(f'FAIL: exception {exc}')
         return 1
 
 

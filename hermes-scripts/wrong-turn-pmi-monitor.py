@@ -84,12 +84,12 @@ def _row_ts(row: dict) -> float:
         except (TypeError, ValueError):
             pass
         try:
-            from datetime import datetime, timezone
+            from datetime import UTC, datetime
             if s.endswith('Z'):
                 s = s[:-1] + '+00:00'
             dt = datetime.fromisoformat(s)
             if dt.tzinfo is None:
-                dt = dt.replace(tzinfo=timezone.utc)
+                dt = dt.replace(tzinfo=UTC)
             return dt.timestamp()
         except Exception:
             return 0.0
@@ -116,7 +116,7 @@ def _fingerprint(row: dict) -> str:
     rl = row.get('result_len')
     if rl is None:
         rl = row.get('token_estimate')
-    blob = '%s\x1f%s\x1f%s' % (name, ah, rl)
+    blob = f'{name}\x1f{ah}\x1f{rl}'
     try:
         return hashlib.sha256(blob.encode('utf-8', 'replace')).hexdigest()[:16]
     except Exception:
@@ -246,7 +246,7 @@ def remedy_for(stats: dict) -> str:
         if drop:
             bits.append('narrowing skill entropy')
         detail = ', '.join(bits) if bits else 'information-destroying steps'
-        return 'Abort the current tool loop (%s); last steps have negative PMI with the goal.' % detail
+        return f'Abort the current tool loop ({detail}); last steps have negative PMI with the goal.'
     if status == 'warn':
         return 'Tool results are repeating or empty; change the query or answer from evidence.'
     return 'Recent tool calls still add information; no PMI destruction alarm.'
@@ -455,12 +455,12 @@ def _synthetic_rows() -> list:
         rows.append({
             'ts': base + i,
             'session_id': sid,
-            'turn_id': 'n%d' % i,
+            'turn_id': f'n{i}',
             'tool_name': 'web_search',
             'skill_entropy': 0.8,
             'success': False,
             'token_estimate': 40,
-            'args_hash': 'null%02d' % i,
+            'args_hash': f'null{i:02d}',
             'result_len': 0,
             'redundant': False,
             'error_class': 'null_result',
@@ -469,7 +469,7 @@ def _synthetic_rows() -> list:
         rows.append({
             'ts': base + 10 + i,
             'session_id': sid,
-            'turn_id': 'r%d' % i,
+            'turn_id': f'r{i}',
             'tool_name': 'read_file',
             'skill_entropy': 0.8,
             'success': True,
@@ -499,13 +499,13 @@ def self_test() -> int:
         except Exception:
             pass
         if not ok:
-            print('FAIL pmi_alarm=%s pmi_proxy_score=%s n_red=%s n_null=%s payload=%s'
-                  % (alarm, score, n_red, n_null, payload), file=sys.stderr)
+            print(f'FAIL pmi_alarm={alarm} pmi_proxy_score={score} n_red={n_red} n_null={n_null} payload={payload}',
+                  file=sys.stderr)
             return 1
         print('PASS')
         return 0
     except Exception as exc:
-        print('FAIL %s' % exc, file=sys.stderr)
+        print(f'FAIL {exc}', file=sys.stderr)
         return 1
 
 
