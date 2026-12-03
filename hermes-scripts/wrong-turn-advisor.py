@@ -19,6 +19,7 @@ import sys
 import uuid
 from collections import Counter, deque
 from datetime import datetime, timezone, UTC
+from itertools import pairwise
 from pathlib import Path
 
 import os
@@ -162,6 +163,55 @@ def _detect_cycle_period(names: list[str]) -> int | None:
     return None
 
 
+def _convergence_state(tool_names: list[str], success_flags: list[bool]) -> dict:
+    """LoopGain-style Aβ = E(n)/E(n-1) from tool success/failure.
+
+    OSCILLATING is checked before STALLING: an alternating success/failure
+    window has Aβ ≈ 1.0 and would otherwise be labelled STALLING.
+    Never raises.
+    """
+    default = {'state': 'CONVERGING', 'gain_ratio': 1.0, 'convergence_score': 0.0}
+    try:
+        names = list(tool_names or [])
+        flags = [bool(x) for x in (success_flags or [])]
+        n = min(len(names), len(flags)) if names else len(flags)
+        if n < 6:
+            return default
+        flags = flags[-n:]
+        last6 = flags[-6:]
+        alternations = sum(1 for a, b in pairwise(last6) if a != b)
+        recent = last6[-3:]
+        prev = last6[-6:-3]
+        e_n = sum(1 for x in recent if not x) / 3.0
+        e_nm1 = sum(1 for x in prev if not x) / 3.0
+        gain_ratio = e_n / max(e_nm1, 0.01)
+        # OSCILLATING first: Aβ≈1.0 plus alternation is not STALLING.
+        if alternations >= 3:
+            state = 'OSCILLATING'
+        elif e_n < 0.1:
+            state = 'FAST_CONVERGE'
+        elif 0.9 < gain_ratio < 1.1 and e_n > 0.3:
+            state = 'STALLING'
+        elif gain_ratio > 1.3:
+            state = 'DIVERGING'
+        else:
+            state = 'CONVERGING'
+        scores = {
+            'FAST_CONVERGE': 0.0,
+            'CONVERGING': 0.0,
+            'STALLING': 0.5,
+            'OSCILLATING': 0.7,
+            'DIVERGING': 0.9,
+        }
+        return {
+            'state': state,
+            'gain_ratio': round(float(gain_ratio), 4),
+            'convergence_score': float(scores.get(state, 0.0)),
+        }
+    except Exception:
+        return default
+
+
 def _advisory(score: float) -> str:
     if score < 0.1:
         return 'nominal'
@@ -287,6 +337,10 @@ def analyze(cache: Path) -> dict:
         'avg_tokens_per_tool': 0.0,
         'n_calls': 0,
         'spinning_flag': False,
+        'convergence_state': 'CONVERGING',
+        'convergence_score': 0.0,
+        'gain_ratio': 1.0,
+        'combined_score': 0.0,
     }
     try:
         rows = _tail_jsonl(cache / 'turn-behavior.jsonl', JSONL_TAIL)
@@ -360,8 +414,28 @@ def analyze(cache: Path) -> dict:
             suppressed = f'n_calls={n_calls}<4; score not yet meaningful'
             score = 0.0
 
-        advisory = _advisory(score)
+        success_flags = []
+        for r in sess_rows:
+            if 'success' in r:
+                success_flags.append(r.get('success') is True)
+            else:
+                success_flags.append(r.get('result') is not None)
+        conv = _convergence_state(tool_names, success_flags)
+        conv_state = str(conv.get('state') or 'CONVERGING')
+        try:
+            conv_score = _clip01(float(conv.get('convergence_score') or 0.0))
+        except (TypeError, ValueError):
+            conv_score = 0.0
+        try:
+            gain_ratio = float(conv.get('gain_ratio') if conv.get('gain_ratio') is not None else 1.0)
+        except (TypeError, ValueError):
+            gain_ratio = 1.0
+        combined_score = _clip01(max(score, conv_score * 0.8))
+
+        advisory = _advisory(combined_score)
         remedy = _remedy(advisory, cycle_period, duplicate_ratio)
+        if conv_state in ('OSCILLATING', 'DIVERGING'):
+            remedy = '[CONVERGENCE:' + conv_state + '] ' + remedy
         return {
             'ts': ts,
             'session_id': session_id,
@@ -377,6 +451,10 @@ def analyze(cache: Path) -> dict:
             'n_calls': n_calls,
             'spinning_flag': bool(spinning_flag),
             'suppressed_reason': suppressed or None,
+            'convergence_state': conv_state,
+            'convergence_score': round(conv_score, 4),
+            'gain_ratio': round(gain_ratio, 4),
+            'combined_score': round(combined_score, 4),
         }
     except Exception:
         return empty
@@ -520,12 +598,32 @@ def _self_test() -> int:
         assert long_payload['advisory'] in ADVISORY_LEVELS
         json.loads(json.dumps(long_payload))
 
+        osc = _convergence_state(
+            ['t'] * 6,
+            [True, False, True, False, True, False],
+        )
+        assert osc['state'] == 'OSCILLATING', osc
+        print('convergence OSCILLATING: PASS')
+
+        stall = _convergence_state(['t'] * 6, [False] * 6)
+        assert stall['state'] in ('STALLING', 'DIVERGING'), stall
+        print('convergence STALLING/DIVERGING: PASS')
+
+        fast = _convergence_state(['t'] * 6, [True] * 6)
+        assert fast['state'] == 'FAST_CONVERGE', fast
+        print('convergence FAST_CONVERGE: PASS')
+
         print(json.dumps({
             'status': 'ok',
             'self_test': True,
             'advisory': payload['advisory'],
             'spinning_score': payload['spinning_score'],
             'cycle_period': payload['cycle_period'],
+            'convergence': {
+                'OSCILLATING': osc['state'],
+                'STALLING_OR_DIVERGING': stall['state'],
+                'FAST_CONVERGE': fast['state'],
+            },
         }))
         return 0
     finally:
