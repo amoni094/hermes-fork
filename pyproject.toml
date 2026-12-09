@@ -3,8 +3,8 @@
 
 
 [project]
-name = "hermes-agent"
-version = "0.0.0"
+name = "hermes-agent-amoni094-fork"
+version = "2026.12.9"
 description = "The self-improving AI agent — creates skills from experience, improves them during use, and runs anywhere"
 readme = "README.md"
 # 3.14 is the newest python we know we have wheels for.
@@ -491,20 +491,20 @@ azure-identity = ["azure-identity==1.26.0"]
 termux = [
   # Baseline Android / Termux path for reliable fresh installs.
   "python-telegram-bot[webhooks]==22.8",
-  "hermes-agent[cron]",
-  "hermes-agent[mcp]",
-  "hermes-agent[acp]",
+  "hermes-agent-amoni094-fork[cron]",
+  "hermes-agent-amoni094-fork[mcp]",
+  "hermes-agent-amoni094-fork[acp]",
 ]
 termux-all = [
   # Best-effort "install all" profile for Termux. Same policy as [all]:
   # only includes extras that are not prepared on demand by PM.
   # Backends like telegram/slack/feishu lazy-install at
   # first use, so they're no longer eager-installed here.
-  "hermes-agent[termux]",
-  "hermes-agent[google]",
-  "hermes-agent[sms]",
-  "hermes-agent[web]",
-  "hermes-agent[pty]",
+  "hermes-agent-amoni094-fork[termux]",
+  "hermes-agent-amoni094-fork[google]",
+  "hermes-agent-amoni094-fork[sms]",
+  "hermes-agent-amoni094-fork[web]",
+  "hermes-agent-amoni094-fork[pty]",
 ]
 feishu = ["lark-oapi==1.7.5", "qrcode==7.4.2"]
 google = [
@@ -563,15 +563,15 @@ all = [
   # [all], `uv sync --locked` on Windows tried to build it from sdist
   # and failed on `make`. Lazy-install routes that build to first use,
   # where the user is expected to have a toolchain available.
-  "hermes-agent[cron]",
-  "hermes-agent[pty]",
-  "hermes-agent[mcp]",
-  "hermes-agent[uvloop]",
-  "hermes-agent[sms]",
-  "hermes-agent[acp]",
-  "hermes-agent[google]",
-  "hermes-agent[web]",
-  "hermes-agent[youtube]",
+  "hermes-agent-amoni094-fork[cron]",
+  "hermes-agent-amoni094-fork[pty]",
+  "hermes-agent-amoni094-fork[mcp]",
+  "hermes-agent-amoni094-fork[uvloop]",
+  "hermes-agent-amoni094-fork[sms]",
+  "hermes-agent-amoni094-fork[acp]",
+  "hermes-agent-amoni094-fork[google]",
+  "hermes-agent-amoni094-fork[web]",
+  "hermes-agent-amoni094-fork[youtube]",
 ]
 
 [dependency-groups]
