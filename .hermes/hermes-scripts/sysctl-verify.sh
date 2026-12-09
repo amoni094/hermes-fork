@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # sysctl-verify.sh — weekly sanity check that our sysctl tunings survived
 # Logs deviations to journal. No remediation (just alerting).
 # Run as root via systemd timer.

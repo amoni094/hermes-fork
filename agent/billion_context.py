@@ -493,7 +493,7 @@ def ccr_retrieve(store_id: str, *, session_id: str = "", store_dir: Optional[Pat
             candidates.extend(root.glob(f"*/{clean}.json"))
         for path in candidates:
             if path.is_file():
-                data = json.loads(path.read_text(encoding="utf-8"))
+                data = json.loads(path.read_text(encoding="utf-8-sig"))
                 return data.get("text") or json.dumps(data)
         return json.dumps({"error": "not found", "id": clean})
     except Exception as exc:
