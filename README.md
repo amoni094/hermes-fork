@@ -13,7 +13,7 @@
   <a href="https://nousresearch.com"><img src="https://img.shields.io/badge/Built%20by-Nous%20Research-blueviolet?style=for-the-badge" alt="Built by Nous Research"></a>
 </p>
 
-**396 commits ahead of upstream. 24 active plugins. 162 enabled scheduled jobs. 6 new agent modules.**
+**493 commits ahead of upstream. 34 active plugins. 287 enabled scheduled jobs. 6 new agent modules.**
 
 ---
 
@@ -253,7 +253,7 @@ Lambda-tuner existed in the codebase as a shipped-but-not-deployed plugin. The f
 
 ## Plugin inventory
 
-24 plugins are enabled. All are fail-open except where noted.
+34 plugins are enabled. All are fail-open except where noted.
 
 | Plugin | When it runs | What it does |
 |---|---|---|
@@ -263,12 +263,19 @@ Lambda-tuner existed in the codebase as a shipped-but-not-deployed plugin. The f
 | `context-pressure-guard` | At compress time | Computes a compression pressure signal and writes it to a cache file. |
 | `billion-context` | At compress time, on tool results | Growth-gated compression. Folds tool results to compact JSON before summarisation. Offloads oversized tool results to disk. |
 | `lambda-tuner` | On each message, at compress time, on session start/end, on tool results | Classifies the session as research, coding, or mixed. Applies the matching compression profile. Scores message complexity. Pre-compresses large tool outputs. |
+| `adaptive-retrieval` | Before each model call | Mallen gate + RetRobust cascade logging. Adjusts retrieval aggressiveness based on query quality signals. |
 | `jev-turn-evaluator` | After each model response | Scores each model response via a secondary model. Gates policy updates until enough turns are scored with a satisfactory average. |
-| `governance-hard-block` | On load only | **Currently disabled.** Logs that it is disabled; does not block tool calls. |
+| `overthink-gate` | After each model response | Checks reasoning traces for over-elaboration and flags turns where the thinking budget is being wasted. |
+| `prm-gate` | After each tool call | Advisory process-reward scorer. Scores tool call sequences and logs reward estimates for offline analysis. |
+| `reasoning-budget-gate` | Before each model call | Pre-call complexity budget hint. Estimates query complexity and injects a reasoning budget hint to avoid over-spending on simple turns. |
+| `reasoning-spin-detector` | After each tool call | Tool-sequence cycle detector. Surfaces wrong-turn loops in the tool call trace without blocking dispatch. |
+| `wrong-turn-gate` | Before each model call | Injects a spinning/wrong-turn detection prompt hint. Works in conjunction with reasoning-spin-detector to interrupt loops early. |
+| `tool-loop-guard` | Before each tool call | Duplicate and circular tool-call detector. Interrupts wrong-turn loops without blocking individual dispatches. |
 | `cobra-guard` | After each tool call | Tracks decision outcomes. Blocks repeated failures on the same decision type until manually reviewed. |
 | `tool-auth-gate` | After each tool call | Spot-checks auth tokens on a sample of external service calls. |
 | `tool-result-audit` | After each tool call | Scans external tool results for injection attempts before they enter context. |
 | `memory-ransac-gate` | After each tool call | Checks new facts against existing memories before commit; rejects statistical outliers. |
+| `memory-access-decay` | On session end | Surfaces the memory decay report. Reflects access frequency across the memory store to assist background maintenance. |
 | `decision-audit` | After each tool call | Accumulates tool outcome stats per session; writes to a database periodically. |
 | `delegation-audit-hook` | After each tool call | Records subagent delegation outcomes (success/failure, duration). |
 | `deductive-verifier` | After each model response | Checks that the agent's stated conclusions follow from its stated premises. |
@@ -279,7 +286,10 @@ Lambda-tuner existed in the codebase as a shipped-but-not-deployed plugin. The f
 | `skill-routing-nudge` | Before each model call | Scores the user message against the skill index; injects a skill suggestion if the match is strong enough. The only live routing change. |
 | `skill-access-logger` | After each tool call | Appends skill-view calls to a log for offline analysis. |
 | `skill-latency-logger` | After each tool call | Records how long skill loads and uses take. |
+| `lifecycle-startup` | On session start | Populates episode DAG edges at the start of each session. |
 | `orca-status` | Lifecycle events | Reports lifecycle events to an external monitoring service. |
+| `su-observability` | Lifecycle events | Fail-open observer for single-user gateway hygiene. Monitors gateway health metrics. |
+| `hermes-mobile-app-connector` | On session start/end, lifecycle events | Push notifications and paired device capabilities. Registers platform notification hooks and device access tools. |
 | `camofox` | Browser tool calls | Stealth browser backend with fingerprint evasion. |
 
 **In-repo plugins** (tracked in git, not in the active plugin directory):
@@ -301,7 +311,7 @@ Lambda-tuner existed in the codebase as a shipped-but-not-deployed plugin. The f
 
 ## Infrastructure and scheduling
 
-**Scheduled jobs**: 209 total, 162 enabled. The majority are research or alarm scripts that write to cache and are not in any critical path. The ones that matter for agent operation:
+**Scheduled jobs**: 287 total, 287 enabled. The majority are research or alarm scripts that write to cache and are not in any critical path. The ones that matter for agent operation:
 
 | Job | Schedule | Role |
 |---|---|---|
@@ -402,6 +412,24 @@ Use any model you want — [Nous Portal](https://portal.nousresearch.com), OpenR
 ---
 
 ## Quick Install
+
+### Python package (pip)
+
+This fork is published to PyPI as `hermes-agent-amoni094-fork`:
+
+```bash
+pip install hermes-agent-amoni094-fork
+```
+
+This installs the CLI and all core dependencies. Optional TTS extras (e.g. `kittentts`, `piper`) can be added with extras syntax:
+
+```bash
+pip install "hermes-agent-amoni094-fork[kittentts]"
+```
+
+After installing, run `hermes` to start. If you want the full upstream experience (Desktop app, automatic dependency management, updater), use the shell installer below instead.
+
+---
 
 ### Linux, macOS, WSL2
 
