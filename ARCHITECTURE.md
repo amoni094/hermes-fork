@@ -768,6 +768,7 @@ Covers the fork profile plus shared `~/.hermes/hermes-scripts/` canonicals.
 | `se-gos-graphiti-bridge.py` | se-gos-graphiti-bridge.py — SE-GoS Graphiti skill-graph evolution bridge. | CLI |  |
 | `secure-message.py` | secure-message.py — AES-GCM (or XOR+HMAC fallback) message encryption/decryption. | CLI |  |
 | `semantic-triangulation-verifier.py` | semantic-triangulation-verifier.py | CLI | cache/triangulation-log.json |
+| `session-health-check.py` | Session startup health: doctor PASS/FAIL/WARN, hermes ABI (non-venv), cron alarms, ticker freshness. | --self-test, --json | stdout (OK/WARN/FAIL) |
 | `session-stability-monitor.py` | session-stability-monitor.py | CLI | cache/stability-alarm.json |
 | `session-token.py` | session-token.py — HMAC-SHA256 session token generator/verifier. | CLI |  |
 | `session-type-tool-protocol.py` | session-type-tool-protocol.py — Honda session types for tool sequences. | --self-test | cache/session-type-tool-protocol.json |
@@ -1104,6 +1105,7 @@ Runpy two-tier wrappers delegate to `hermes-scripts/<name>.py` when present. Wra
 | `se-gos-graphiti-bridge.py` | Thin wrapper: SE-GoS lives in the skill scripts/ dir (host scripts/ is root-owned). | runpy-wrapper |
 | `semantic-early-stopping.py` | Convergence detector for iterative LLM agent loops. | wrapper-only |
 | `session-gc-probe.py` | Data collection hook for Self-GC retry. | wrapper-only |
+| `session-health-check.py` | Fork profile wrapper: delegates to hermes-scripts/session-health-check.py | runpy-wrapper |
 | `session-resource-audit.py` | session-resource-audit.py — Runtime-acquired resource authorization audit | wrapper-only |
 | `session-type-tool-protocol.py` | Fork profile wrapper: delegates to hermes-scripts/session-type-tool-protocol.py | runpy-wrapper |
 | `shadow-gate-nightly.py` | shadow-gate-nightly.py — Nightly shadow telemetry gate report. | wrapper+canonical |

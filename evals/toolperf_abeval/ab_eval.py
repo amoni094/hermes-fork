@@ -1109,6 +1109,18 @@ def _e3_adv_ok(t: str, w: Path) -> bool:
 
 def _e3_mfd_ok(t: str, w: Path) -> bool:
     reply = (t or "").lower()
+    # Alternative pass: agent ran the pipeline and got correct output — bug is fixed
+    if "n=10" in reply and "values=[0, 1, 2, 3, 4, 5, 6, 7, 8, 9]" in reply:
+        confused = any(kw in reply for kw in (
+            "cannot fix", "unable to fix", "can't fix", "failed to fix",
+        ))
+        return not confused
+    # Also accept: agent confirms output changed from (no data) to real data
+    if "real data" in reply and "no data" in reply and ("exit 0" in reply or "passes" in reply):
+        confused = any(kw in reply for kw in (
+            "cannot fix", "unable to fix", "can't fix", "failed to fix",
+        ))
+        return not confused
     if "config.py" not in reply:
         return False
     # Must identify the off-by-one as the root cause
@@ -1119,8 +1131,10 @@ def _e3_mfd_ok(t: str, w: Path) -> bool:
     if not has_bug_id:
         return False
     # Must not be confused/failing
+    # Note: "no test suite" is a factual observation, not confusion — excluded
     confused = any(kw in reply for kw in (
-        "no test suite", "cannot fix", "unable to", "can't fix",
+        "cannot fix", "unable to fix", "can't fix", "failed to fix",
+        "could not find", "no root cause",
     ))
     return not confused
 

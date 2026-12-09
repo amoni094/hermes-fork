@@ -184,7 +184,7 @@ def test_session_routing_classifier_none_stays_put(monkeypatch):
 
 
 def test_delegation_routing_respects_explicit_model():
-    from tools import delegate_tool
+    from agent.subagents import spawn as delegate_tool
     base = {"model": "pinned/model", "provider": "openai", "base_url": None, "api_key": None, "api_mode": None}
     parent = types.SimpleNamespace(model="gpt-4o", provider="openai")
     result = delegate_tool._route_task_creds(base, "anything", parent)
@@ -193,7 +193,7 @@ def test_delegation_routing_respects_explicit_model():
 
 
 def test_delegation_routing_sets_model_when_unpinned(monkeypatch):
-    from tools import delegate_tool
+    from agent.subagents import spawn as delegate_tool
     monkeypatch.setattr(
         model_router, "route",
         lambda *a, **k: RoutingDecision(
@@ -209,7 +209,7 @@ def test_delegation_routing_sets_model_when_unpinned(monkeypatch):
 
 
 def test_delegation_routing_noop_returns_base(monkeypatch):
-    from tools import delegate_tool
+    from agent.subagents import spawn as delegate_tool
     monkeypatch.setattr(model_router, "route", lambda *a, **k: None)
     base = {"model": None, "provider": None, "base_url": None, "api_key": None, "api_mode": None}
     parent = types.SimpleNamespace(model="gpt-4o", provider="openai")

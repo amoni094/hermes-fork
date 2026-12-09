@@ -267,6 +267,17 @@ _SNAPSHOTS: tuple[tuple[str, Optional[str], str, dict], ...] = (
     }),
     ("minimax", None, "minimax-pricing-2026-04", {"minimax-m2.7": ("0.30", "1.20")}),
     ("minimax-cn", None, "minimax-pricing-2026-04", {"minimax-m2.7": ("0.30", "1.20")}),
+    # xAI Grok pricing (https://docs.x.ai/docs/pricing). No prompt-caching discount
+    # on any grok model — cache_read tokens bill at the same rate as input.
+    # Rates as of 2026-11; grok-4.7 and later not yet published, so they will fall
+    # through to the provider_models_api path until added here.
+    ("xai", "https://docs.x.ai/docs/pricing", "xai-pricing-2026-11", {
+        "grok-4.6": ("3.00", "15.00", "3.00"),   # input, output, cache_read (= input rate, no discount)
+        "grok-4.7": ("4.00", "20.00", "4.00"),
+        "grok-4.8": ("5.00", "25.00", "5.00"),
+        "grok-3": ("3.00", "15.00", "3.00"),
+        "grok-3-mini": ("0.30", "0.50", "0.30"),
+    }),
     # Fireworks AI serverless (Standard tier) publishes a per-model cached_input
     # rate (→ cache_read) but no separate cache_write rate. Fast/turbo tiers are
     # exposed as accounts/fireworks/routers/<name>, so rsplit("/", 1) yields

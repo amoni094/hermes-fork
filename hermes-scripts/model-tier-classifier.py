@@ -117,16 +117,20 @@ REASONING_RE = re.compile(
 )
 CODEISH_RE = re.compile(r'[`\{\[]|def |class |import ')
 MATH_RE = re.compile(
-    r'\b(calculat|formula|proof|prove|algorithm|arithmetic|correct answer|math|'
+    r'\b(calculat|formula|proof|prove|arithmetic|correct answer|math|'
     r'equation|sum|product|integral|derivative|eigenvalue|matrix|linear algebra|'
     r'combinatoric|permutation|'
+    r'sorting algorithm|search algorithm|graph algorithm|dynamic programming|'
+    r'big.?o|time complexity|space complexity|'
     r'add up the first|first \d+\s+squares)\b',
     re.IGNORECASE,
 )
-# Patterns that look like math but are subject-area references, not computation requests
+# Patterns that look like math but are subject-area references or code tasks,
+# not pure computation requests.
 MATH_FP_RE = re.compile(
     r"\bmath(?:/cs|\s+corpus|\s+book|\s+research|\s+and\s+cs)\b"
-    r"|\b(?:change|alter|shift)\s+the\s+equation\b",  # idiom
+    r"|\b(?:change|alter|shift)\s+the\s+equation\b"  # idiom
+    r"|\brefactor\b",      # "refactoring algorithm" is a code task, not math
     re.IGNORECASE,
 )
 TOOL_SCHEMA_RE = re.compile(
