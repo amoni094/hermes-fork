@@ -54,6 +54,7 @@ Information-theoretic extensions
 
 ``pre_compress`` is the public hook name; ``on_pre_compress`` is a legacy alias.
 """
+
 from __future__ import annotations
 
 import hashlib
@@ -74,25 +75,42 @@ logger = logging.getLogger("compaction-gate")
 
 # ── tunables ──────────────────────────────────────────────────────────────
 ISS_GAIN = 0.35
-TURN_THRESHOLD = 1100         # gate fires when turn_count >= this
-TOKEN_THRESHOLD = 100_000     # gate fires when context_tokens >= this (host post_tool path)
-HYSTERESIS_TURNS = 200        # min turns between fires for same session
-HHR_THRESHOLD = 0.35          # after_tokens/before_tokens ratio below → poor HHR (< 35% retained)
-HHR_K = 3                     # kept for test/backward compat; gate uses SPRT not fixed-K
-_SPRT_ALPHA = 0.05            # max false-compress rate
-_SPRT_BETA = 0.10             # max miss rate
+TURN_THRESHOLD = 1100  # gate fires when turn_count >= this
+TOKEN_THRESHOLD = (
+    100_000  # gate fires when context_tokens >= this (host post_tool path)
+)
+HYSTERESIS_TURNS = 200  # min turns between fires for same session
+HHR_THRESHOLD = (
+    0.35  # after_tokens/before_tokens ratio below → poor HHR (< 35% retained)
+)
+HHR_K = 3  # kept for test/backward compat; gate uses SPRT not fixed-K
+_SPRT_ALPHA = 0.05  # max false-compress rate
+_SPRT_BETA = 0.10  # max miss rate
 _SPRT_H0_LOW = HHR_THRESHOLD  # alias — H0: HHR above this = healthy
-_SPRT_EPS = 0.01              # density floor to avoid log(0)
-_SPRT_MAX_ROWS = 20           # look back at most 20 telemetry rows
+_SPRT_EPS = 0.01  # density floor to avoid log(0)
+_SPRT_MAX_ROWS = 20  # look back at most 20 telemetry rows
 SPRT_P0, SPRT_P1 = 0.40, 0.30
 SPRT_ALPHA, SPRT_BETA = 0.05, 0.10
 SPRT_N_MAX = 30  # truncated SPRT: fail-closed reject, never promote
 COSINE_DUP = 0.95
 DISTORTION_REFUSE = 0.5
-_TFIDF_STOP = frozenset({
-    "the", "a", "an", "of", "to", "and", "or", "in", "on", "for", "is", "it",
-})
-_DEFAULT_DEPTH = 1100         # legacy config key alias
+_TFIDF_STOP = frozenset(
+    {
+        "the",
+        "a",
+        "an",
+        "of",
+        "to",
+        "and",
+        "or",
+        "in",
+        "on",
+        "for",
+        "is",
+        "it",
+    }
+)
+_DEFAULT_DEPTH = 1100  # legacy config key alias
 _DEFAULT_MDL = 0.1
 _MAX_FACTS = 40
 _MIN_FACT_CHARS = 24
@@ -119,6 +137,7 @@ _last_fire: dict[str, tuple[int, float]] = {}
 
 
 # ── path helpers ──────────────────────────────────────────────────────────
+
 
 def _profile_root() -> Path:
     hh = Path(os.environ.get("HERMES_HOME", str(Path.home() / ".hermes")))
@@ -159,6 +178,7 @@ def _append_log(record: dict[str, Any]) -> None:
 
 
 # ── SQLite schema ─────────────────────────────────────────────────────────
+
 
 def _ensure_schema(conn: sqlite3.Connection) -> None:
     """Create compaction_gate_facts + FTS5 shadow cgf_fts. Idempotent."""
@@ -219,6 +239,7 @@ def _open_db() -> sqlite3.Connection | None:
 
 
 # ── SPRT lambda accumulator ───────────────────────────────────────────────
+
 
 def sprt_bounds() -> tuple[float, float]:
     """Return (A, B) Wald log-thresholds.
@@ -322,6 +343,7 @@ def update_sprt(
 
 # ── TF-IDF cosine near-dup ────────────────────────────────────────────────
 
+
 def _is_prospective(text: str) -> bool:
     t = text or ""
     return "[PROSPECTIVE]" in t or "[TODO]" in t or "[ACTION]" in t
@@ -394,6 +416,7 @@ def _max_cosine_against_corpus(text: str, conn: sqlite3.Connection) -> float:
 
 # ── token-Jaccard distortion gate ─────────────────────────────────────────
 
+
 def tokenize_ws(text: str) -> set[str]:
     return set((text or "").split())
 
@@ -408,9 +431,7 @@ def token_jaccard_distortion(pre: str, post: str) -> float:
     return 1.0 - (len(p & q) / len(union))
 
 
-def distortion_gate(
-    pre: str, post: str, threshold: float = DISTORTION_REFUSE
-) -> dict:
+def distortion_gate(pre: str, post: str, threshold: float = DISTORTION_REFUSE) -> dict:
     """Alarm on rewrite/fabrication, not on extractive compression.
 
     DPI: I(decision; compressed) ≤ I(decision; raw). Pure deletions
@@ -451,6 +472,7 @@ def _append_distortion_log(record: dict[str, Any]) -> None:
 
 
 # ── gate logic ────────────────────────────────────────────────────────────
+
 
 def _check_hhr(session_id: str, conn: sqlite3.Connection) -> tuple[bool, bool]:
     """
@@ -574,8 +596,9 @@ def _check_fused_signal() -> bool:
         return False
 
 
-def _check_gate(session_id: str, turn_count: int, conn: sqlite3.Connection,
-                context_tokens: int = 0) -> tuple[bool, bool]:
+def _check_gate(
+    session_id: str, turn_count: int, conn: sqlite3.Connection, context_tokens: int = 0
+) -> tuple[bool, bool]:
     """
     Decide whether the gate fires for this session.
     Returns (fire_full, fire_soft):
@@ -603,7 +626,9 @@ def _check_gate(session_id: str, turn_count: int, conn: sqlite3.Connection,
     # _last_fire stores (last_turns, last_ts) per session.
     last_entry = _last_fire.get(session_id)
     if last_entry is not None:
-        last_turns, last_ts = last_entry if isinstance(last_entry, tuple) else (last_entry, 0.0)
+        last_turns, last_ts = (
+            last_entry if isinstance(last_entry, tuple) else (last_entry, 0.0)
+        )
         elapsed = time.time() - last_ts if last_ts else float("inf")
         if turn_count > 0 and last_turns > 0:
             # Turn-based hysteresis: both sides have real turn counts
@@ -642,6 +667,7 @@ def _check_gate(session_id: str, turn_count: int, conn: sqlite3.Connection,
 
 
 # ── fact extraction + scoring ─────────────────────────────────────────────
+
 
 def _dedup_hash(fact: str) -> str:
     """SHA-256 of lowercased, whitespace-normalised fact text (hex, 64 chars)."""
@@ -690,7 +716,11 @@ def _extract_facts(messages: list[Any]) -> list[tuple[str, float]]:
                 continue
             if len(text) > _MAX_MSG_CHARS:
                 text = text[:_MAX_MSG_CHARS]
-            min_chars = _MIN_FACT_CHARS * 2 if role in {"tool_result", "tool"} else _MIN_FACT_CHARS
+            min_chars = (
+                _MIN_FACT_CHARS * 2
+                if role in {"tool_result", "tool"}
+                else _MIN_FACT_CHARS
+            )
             for chunk in _SENTENCE_RE.split(text):
                 fact = " ".join(chunk.split())
                 if len(fact) < min_chars:
@@ -806,6 +836,7 @@ def _score_facts(
 
 # ── persistence ───────────────────────────────────────────────────────────
 
+
 def _persist_facts(
     conn: sqlite3.Connection, session_id: str, scored: list[dict[str, Any]]
 ) -> int:
@@ -823,7 +854,10 @@ def _persist_facts(
         if existing:
             continue
         try:
-            if not _is_prospective(text) and _max_cosine_against_corpus(text, conn) > COSINE_DUP:
+            if (
+                not _is_prospective(text)
+                and _max_cosine_against_corpus(text, conn) > COSINE_DUP
+            ):
                 continue
         except Exception:
             pass
@@ -834,13 +868,16 @@ def _persist_facts(
             (session_id, "auto", text, round(item.get("mdl_saving", 1.0), 4), ts, dh),
         )
         rowid = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
-        conn.execute("INSERT INTO cgf_fts(rowid, fact_text) VALUES (?, ?)", (rowid, text))
+        conn.execute(
+            "INSERT INTO cgf_fts(rowid, fact_text) VALUES (?, ?)", (rowid, text)
+        )
         inserted += 1
     conn.commit()
     return inserted
 
 
 # ── retrieval / auto-draw ─────────────────────────────────────────────────
+
 
 def _tfidf_score(fact_text: str, query_terms: set[str]) -> float:
     """Term-overlap score: query hits / sqrt(|fact words|). Fail-open to 0.0."""
@@ -911,6 +948,7 @@ def _auto_draw(
 
 # ── config helpers ────────────────────────────────────────────────────────
 
+
 def _cfg_int(key: str, default: int) -> int:
     ctx = _CTX
     if ctx is None:
@@ -944,7 +982,53 @@ def _history(agent: Any) -> list[Any]:
     return []
 
 
+def _indexed_tool_suppression(session_id: str) -> set[str]:
+    """Tool names/ids already indexed by tool-output-index for this session."""
+    try:
+        path = _profile_root() / "cache" / "tool-index-state.json"
+        if not path.is_file():
+            return set()
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            return set()
+        if session_id and str(data.get("session_id") or "") != str(session_id):
+            return set()
+        names: set[str] = set()
+        for item in data.get("indexed_tool_calls") or []:
+            if not isinstance(item, dict):
+                continue
+            name = item.get("tool_name") or ""
+            if name:
+                names.add(str(name))
+            cid = item.get("tool_call_id") or ""
+            if cid:
+                names.add(str(cid))
+        return names
+    except Exception:
+        return set()
+
+
+def _is_indexed_tool_message(msg: Any, suppress: set[str]) -> bool:
+    """True when this tool_result was already summarized by tool-output-index."""
+    if not isinstance(msg, dict):
+        return False
+    role = str(msg.get("role") or "").lower()
+    if role not in {"tool_result", "tool", "function"}:
+        return False
+    text = _text_of(msg)
+    if text.lstrip().startswith("[tool-output-index:"):
+        return True
+    if not suppress:
+        return False
+    for key in ("name", "tool_name", "tool", "tool_call_id"):
+        val = msg.get(key)
+        if val and str(val) in suppress:
+            return True
+    return False
+
+
 # ── public hook entry-point ───────────────────────────────────────────────
+
 
 def pre_compress(
     session_id: str = "",
@@ -967,7 +1051,11 @@ def pre_compress(
         min_saving = _cfg_float("mdl_min_saving", _DEFAULT_MDL)
         depth_threshold = _cfg_int("depth_threshold", TURN_THRESHOLD)
         # Prefer explicitly supplied snapshot; fall back to agent store
-        hist = list(messages) if isinstance(messages, list) and messages else _history(agent)
+        hist = (
+            list(messages)
+            if isinstance(messages, list) and messages
+            else _history(agent)
+        )
         turns = int(turn_count or 0)
         if turns <= 0:
             turns = len(hist)
@@ -976,14 +1064,20 @@ def pre_compress(
 
         conn = _open_db()
         if conn is None:
-            _append_log({
-                "ts": _now_iso(), "session_id": sid,
-                "error": "db_unavailable", "fail_open": True,
-            })
+            _append_log(
+                {
+                    "ts": _now_iso(),
+                    "session_id": sid,
+                    "error": "db_unavailable",
+                    "fail_open": True,
+                }
+            )
             return {}
 
         try:
-            fire_full, fire_soft = _check_gate(sid, turns, conn, context_tokens=int(context_tokens or 0))
+            fire_full, fire_soft = _check_gate(
+                sid, turns, conn, context_tokens=int(context_tokens or 0)
+            )
 
             record: dict[str, Any] = {
                 "ts": _now_iso(),
@@ -993,7 +1087,9 @@ def pre_compress(
                 "trigger_reason": trigger_reason or "auto",
                 "depth_threshold": depth_threshold,
                 "mdl_min_saving": min_saving,
-                "gated": not (fire_full or fire_soft),  # True = gate blocked, compression proceeds unmodified
+                "gated": not (
+                    fire_full or fire_soft
+                ),  # True = gate blocked, compression proceeds unmodified
                 "fire_full": fire_full,
                 "fire_soft": fire_soft,
                 "n_facts": 0,
@@ -1004,7 +1100,11 @@ def pre_compress(
             try:
                 ctx_tokens = int(context_tokens or 0)
                 context_limit = _cfg_int("context_limit", _DEFAULT_CONTEXT_LIMIT)
-                fill_rate = (ctx_tokens / context_limit) if ctx_tokens > 0 and context_limit > 0 else 0.0
+                fill_rate = (
+                    (ctx_tokens / context_limit)
+                    if ctx_tokens > 0 and context_limit > 0
+                    else 0.0
+                )
                 record["fill_rate"] = round(fill_rate, 4)
                 record["context_limit"] = context_limit
             except Exception:
@@ -1023,7 +1123,12 @@ def pre_compress(
                 return {}
 
             # Gate fired — extract, score, persist
-            facts = _extract_facts(hist)
+            # Skip tool results already indexed (double-compaction = garbage).
+            suppress = _indexed_tool_suppression(sid)
+            hist_for_facts = [
+                m for m in hist if not _is_indexed_tool_message(m, suppress)
+            ]
+            facts = _extract_facts(hist_for_facts)
             scored, flagged = _score_facts(facts, min_saving)
             record["n_facts"] = len(scored)
             record["n_redundant"] = len(flagged)
@@ -1056,12 +1161,14 @@ def pre_compress(
     except Exception as exc:
         logger.debug("compaction-gate: fail-open: %s", exc)
         try:
-            _append_log({
-                "ts": _now_iso(),
-                "session_id": session_id or "",
-                "error": type(exc).__name__,
-                "fail_open": True,
-            })
+            _append_log(
+                {
+                    "ts": _now_iso(),
+                    "session_id": session_id or "",
+                    "error": type(exc).__name__,
+                    "fail_open": True,
+                }
+            )
         except Exception:
             pass
 
@@ -1073,6 +1180,7 @@ on_pre_compress = pre_compress
 
 
 # ── post_compaction hook — writes compaction_telemetry rows ───────────────
+
 
 def _ensure_telemetry_schema(conn: sqlite3.Connection) -> None:
     """Create compaction_telemetry if absent. Idempotent."""
@@ -1167,7 +1275,9 @@ def on_post_compaction(
             try:
                 if after is not None and before is not None:
                     x = observe_hhr_ratio(after, before)
-                    parent_id = merged.get("parent_session_id") or merged.get("parent_id")
+                    parent_id = merged.get("parent_session_id") or merged.get(
+                        "parent_id"
+                    )
                     if parent_id is not None:
                         parent_id = str(parent_id)
                     update_sprt(conn, session_id or "", x, parent_id)
@@ -1195,18 +1305,23 @@ def on_post_compaction(
                         rec["kind"] = "high_distortion_alarm"
                     _append_distortion_log(rec)
                     if dg.get("refuse"):
-                        _append_log({
-                            "ts": rec["ts"],
-                            "session_id": session_id or "",
-                            "kind": "high_distortion_alarm",
-                            "distortion": dg.get("distortion"),
-                            "refuse": True,
-                        })
+                        _append_log(
+                            {
+                                "ts": rec["ts"],
+                                "session_id": session_id or "",
+                                "kind": "high_distortion_alarm",
+                                "distortion": dg.get("distortion"),
+                                "refuse": True,
+                            }
+                        )
             except Exception:
                 pass
             logger.debug(
                 "compaction-gate: telemetry row: session=%s before=%s after=%s kind=%s",
-                session_id, before, after, kind_val,
+                session_id,
+                before,
+                after,
+                kind_val,
             )
         finally:
             conn.close()
@@ -1215,6 +1330,7 @@ def on_post_compaction(
 
 
 # ── plugin registration ───────────────────────────────────────────────────
+
 
 def register(ctx: Any) -> None:
     global _CTX
@@ -1235,7 +1351,10 @@ def _self_test() -> int:
     passed = 0
 
     msgs = [
-        {"role": "user", "content": "The user wants a compact representation of session facts now."},
+        {
+            "role": "user",
+            "content": "The user wants a compact representation of session facts now.",
+        },
         {"role": "tool_result", "content": "short noise"},
         {
             "role": "tool_result",
@@ -1252,7 +1371,9 @@ def _self_test() -> int:
     assert any(abs(w - 0.7) < 1e-9 for _, w in extracted)
     assert any(abs(w - 0.3) < 1e-9 for _, w in extracted)
     assert not any("short noise" in t for t, _ in extracted)
-    scored_plain, _ = _score_facts(["A unique fact about compression theory and gates xx."], 0.1)
+    scored_plain, _ = _score_facts(
+        ["A unique fact about compression theory and gates xx."], 0.1
+    )
     assert scored_plain and scored_plain[0]["mdl_saving"] == 1.0
     passed += 1
 

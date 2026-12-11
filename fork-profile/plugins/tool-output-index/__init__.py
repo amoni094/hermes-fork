@@ -12,6 +12,7 @@ Fail-open: exceptions never propagate. Skip returns None so first-string-wins
 does not shadow later transform_tool_result plugins (billion-context CCR).
 Replacement returns a str.
 """
+
 from __future__ import annotations
 
 import json
@@ -21,6 +22,7 @@ import re
 import sqlite3
 import threading
 import time
+from collections import deque
 from pathlib import Path
 from typing import Any
 
@@ -32,7 +34,10 @@ except ImportError:
         hh = os.environ.get("HERMES_HOME", "").strip()
         if hh:
             return Path(hh).expanduser()
-        return Path.home() / ".hermes"  # health: allow HX001 -- standalone plugin fallback
+        return (
+            Path.home() / ".hermes"
+        )  # health: allow HX001 -- standalone plugin fallback
+
 
 logger = logging.getLogger("tool-output-index")
 
@@ -70,6 +75,123 @@ _meta_lock = threading.Lock()
 # Last 2 assistant messages per session (ACD anchors + Wyner-Ziv side info).
 _session_messages: dict[str, list[str]] = {}
 _cache_lock = threading.Lock()
+
+# StateComp span readiness: last 5 result lengths per session_id.
+_recent_result_sizes: dict[str, deque] = {}
+_indexed_tool_calls: dict[str, list[dict[str, Any]]] = {}
+_total_bytes_saved: dict[str, int] = {}
+
+_SPAN_WINDOW = 5
+_SPAN_BULK_CHARS = 4096
+_SPAN_BULK_MIN = 2
+_Q1_BYTES = 8 * 1024
+_Q2_BYTES = 32 * 1024
+_TF_WORD_RE = re.compile(r"[A-Za-z]{3,15}")
+_TF_SCAN_CHARS = 65536
+_EN_STOPLIST = frozenset(
+    {
+        "a",
+        "an",
+        "the",
+        "is",
+        "are",
+        "was",
+        "were",
+        "be",
+        "been",
+        "has",
+        "have",
+        "had",
+        "do",
+        "does",
+        "did",
+        "and",
+        "or",
+        "but",
+        "in",
+        "on",
+        "at",
+        "to",
+        "for",
+        "of",
+        "with",
+        "by",
+        "from",
+        "it",
+        "its",
+        "this",
+        "that",
+        "these",
+        "those",
+        "as",
+        "not",
+        "no",
+        "so",
+        "we",
+        "you",
+        "he",
+        "she",
+        "they",
+        "which",
+        "who",
+        "what",
+        "when",
+        "where",
+        "how",
+        "than",
+        "then",
+        "if",
+        "into",
+        "about",
+        "after",
+        "before",
+        "between",
+        "through",
+        "during",
+        "each",
+        "any",
+        "all",
+        "both",
+        "few",
+        "more",
+        "most",
+        "other",
+        "some",
+        "such",
+        "will",
+        "would",
+        "could",
+        "should",
+        "may",
+        "might",
+        "must",
+        "shall",
+        "can",
+        "just",
+        "very",
+        "too",
+        "also",
+        "only",
+        "over",
+        "under",
+        "out",
+        "up",
+        "down",
+        "again",
+        "further",
+        "once",
+        "here",
+        "there",
+        "their",
+        "our",
+        "your",
+        "my",
+        "his",
+        "her",
+        "am",
+        "i",
+    }
+)
 
 _READ_FILE_TOOLS = frozenset({"read_file"})
 
@@ -137,10 +259,16 @@ def _has_top_level_error(result: Any, text: str) -> bool:
         return False
     if _TOP_ERROR_RE.match(stripped):
         return True
-    sample = stripped if len(stripped) <= _JSON_ERROR_PARSE_CAP else stripped[:_JSON_ERROR_PARSE_CAP]
+    sample = (
+        stripped
+        if len(stripped) <= _JSON_ERROR_PARSE_CAP
+        else stripped[:_JSON_ERROR_PARSE_CAP]
+    )
     try:
         obj, _end = json.JSONDecoder().raw_decode(sample)
-    except Exception:  # health: allow BLE001 -- non-JSON tool output is not an error payload
+    except (
+        Exception
+    ):  # health: allow BLE001 -- non-JSON tool output is not an error payload
         logger.debug("tool-output-index: error-key parse skipped", exc_info=True)
         return False
     return isinstance(obj, dict) and "error" in obj
@@ -164,20 +292,77 @@ def _chunk_text(text: str) -> list[str]:
     return parts[:_MAX_CHUNKS_STORED]
 
 
-def _args_summary(args: Any) -> str:
+def _args_summary(args: Any, maxlen: int = 200) -> str:
     if args is None:
         return ""
     try:
-        if isinstance(args, dict):
-            return json.dumps(args, ensure_ascii=False, default=str)[:200]
-        return str(args)[:200]
+        if isinstance(args, (dict, list)):
+            return json.dumps(args, ensure_ascii=False, default=str)[:maxlen]
+        return str(args)[:maxlen]
     except Exception:  # health: allow BLE001 -- fail-open args summary
         logger.debug("tool-output-index: args summary failed", exc_info=True)
         return ""
 
 
-def _derive_query(tool_name: str, text: str, args: Any) -> str:
-    return f"{tool_name} {_args_summary(args)} {text[:200]}"
+def _tf_top_tokens(result_text: str, k: int = 10) -> str:
+    """Top-k TF tokens: [A-Za-z]{3,15}, stoplist-filtered, TF = count / n_words."""
+    sample = (result_text or "")[:_TF_SCAN_CHARS]
+    words = _TF_WORD_RE.findall(sample)
+    if not words:
+        return ""
+    total = len(words)
+    counts: dict[str, int] = {}
+    for w in words:
+        lw = w.lower()
+        if lw in _EN_STOPLIST:
+            continue
+        counts[lw] = counts.get(lw, 0) + 1
+    if not counts:
+        return ""
+    ranked = sorted(counts.items(), key=lambda kv: (-(kv[1] / total), kv[0]))
+    return " ".join(tok for tok, _n in ranked[:k])
+
+
+def _query_tier_from_size(n: int) -> int:
+    """<8KB → Q1, 8–32KB → Q2, >32KB → Q3."""
+    if n < _Q1_BYTES:
+        return 1
+    if n <= _Q2_BYTES:
+        return 2
+    return 3
+
+
+def _derive_query(
+    tool_name: str, result_text: str, args: Any, tier: int | None = None
+) -> str:
+    """Anytime Q0–Q3 query: valid at every stage, quality rises with tier.
+
+    Q0: tool_name
+    Q1: tool_name + first 200 chars of result
+    Q2: Q1 + top-10 TF tokens
+    Q3: Q2 + first 100 chars of JSON-serialized args
+    """
+    try:
+        t = _query_tier_from_size(len(result_text or "")) if tier is None else int(tier)
+    except Exception:  # health: allow BLE001 -- fail-open tier parse
+        logger.debug("tool-output-index: query tier parse failed", exc_info=True)
+        t = 1
+    t = max(t, 0)
+    t = min(t, 3)
+    q0 = tool_name or ""
+    if t <= 0:
+        return q0
+    q1 = f"{q0} {(result_text or '')[:200]}".strip()
+    if t == 1:
+        return q1
+    tf = _tf_top_tokens(result_text or "")
+    q2 = f"{q1} {tf}".strip() if tf else q1
+    if t == 2:
+        return q2
+    args_s = _args_summary(args, 100)
+    if args_s:
+        return f"{q2} {args_s}".strip()
+    return q2
 
 
 def _clip_assistant(text: str) -> str:
@@ -215,8 +400,89 @@ def _clear_session_cache(session_id: str) -> None:
         sid = session_id or "unknown"
         with _cache_lock:
             _session_messages.pop(sid, None)
+            _recent_result_sizes.pop(sid, None)
+            _indexed_tool_calls.pop(sid, None)
+            _total_bytes_saved.pop(sid, None)
     except Exception:  # health: allow BLE001 -- fail-open session cache clear
         logger.debug("tool-output-index: session cache clear failed", exc_info=True)
+
+
+def _record_result_size(session_id: str, n: int) -> None:
+    """Track last 5 result lengths for StateComp span readiness."""
+    sid = session_id or "unknown"
+    try:
+        with _cache_lock:
+            buf = _recent_result_sizes.get(sid)
+            if buf is None:
+                buf = deque(maxlen=_SPAN_WINDOW)
+                _recent_result_sizes[sid] = buf
+            buf.append(int(n))
+    except Exception:  # health: allow BLE001 -- fail-open size track
+        logger.debug("tool-output-index: result size track failed", exc_info=True)
+
+
+def _span_ready(session_id: str) -> bool:
+    """True when >=2 of last 5 results are > 4096 chars (bulk-read, not exploration)."""
+    sid = session_id or "unknown"
+    try:
+        with _cache_lock:
+            buf = _recent_result_sizes.get(sid)
+            if not buf:
+                return False
+            large = sum(1 for x in buf if x > _SPAN_BULK_CHARS)
+        return large >= _SPAN_BULK_MIN
+    except Exception:  # health: allow BLE001 -- fail-open: skip indexing
+        logger.debug("tool-output-index: span readiness failed", exc_info=True)
+        return False
+
+
+def _index_state_path() -> Path:
+    return _profile_root() / "cache" / "tool-index-state.json"
+
+
+def _write_index_state(session_id: str) -> None:
+    """Atomic pre_compress signal. Written on first index and on session end."""
+    sid = session_id or "unknown"
+    try:
+        with _cache_lock:
+            payload = {
+                "session_id": sid,
+                "indexed_tool_calls": list(_indexed_tool_calls.get(sid, [])),
+                "total_bytes_saved": int(_total_bytes_saved.get(sid, 0)),
+                "ts": time.time(),
+            }
+        path = _index_state_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_name(path.name + ".tmp")
+        tmp.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+        tmp.replace(path)
+    except Exception:  # health: allow BLE001 -- fail-open state write
+        logger.debug("tool-output-index: index state write failed", exc_info=True)
+
+
+def _note_indexed(
+    session_id: str,
+    tool_name: str,
+    tool_call_id: str,
+    chunks_stored: int,
+    bytes_saved: int,
+) -> None:
+    sid = session_id or "unknown"
+    try:
+        with _cache_lock:
+            _indexed_tool_calls.setdefault(sid, []).append(
+                {
+                    "tool_name": tool_name or "",
+                    "tool_call_id": tool_call_id or "",
+                    "chunks_stored": int(chunks_stored),
+                }
+            )
+            _total_bytes_saved[sid] = _total_bytes_saved.get(sid, 0) + max(
+                0, int(bytes_saved)
+            )
+        _write_index_state(sid)
+    except Exception:  # health: allow BLE001 -- fail-open index note
+        logger.debug("tool-output-index: note indexed failed", exc_info=True)
 
 
 def _message_text(msg: Any) -> str:
@@ -364,9 +630,7 @@ def _fts_match_query(raw: str) -> str:
     return " OR ".join(f'"{t}"' for t in tokens)
 
 
-def _rrf_fuse(
-    porter_ids: list[int], trigram_ids: list[int], k: int
-) -> list[int]:
+def _rrf_fuse(porter_ids: list[int], trigram_ids: list[int], k: int) -> list[int]:
     scores: dict[int, float] = {}
     for rank, cid in enumerate(porter_ids, 1):
         scores[cid] = scores.get(cid, 0.0) + 1.0 / (k + rank)
@@ -397,9 +661,7 @@ def _ensure_schema(conn: sqlite3.Connection, sid_key: str) -> None:
     except sqlite3.OperationalError as exc:
         if "duplicate" not in str(exc).lower():
             raise
-    conn.execute(
-        "CREATE INDEX IF NOT EXISTS chunks_session_idx ON chunks(session_id)"
-    )
+    conn.execute("CREATE INDEX IF NOT EXISTS chunks_session_idx ON chunks(session_id)")
     conn.execute(
         """
         CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts
@@ -492,8 +754,12 @@ def _get_conn(session_id: str) -> sqlite3.Connection | None:
             if conn is not None:
                 try:
                     conn.close()
-                except Exception:  # health: allow BLE001 S110 -- close during open-failure
-                    logger.debug("tool-output-index: close after open fail", exc_info=True)
+                except (
+                    Exception
+                ):  # health: allow BLE001 S110 -- close during open-failure
+                    logger.debug(
+                        "tool-output-index: close after open fail", exc_info=True
+                    )
             raise
 
 
@@ -516,11 +782,17 @@ def _close_session(session_id: str, *, purge: bool = True) -> None:
                 conn.execute("DELETE FROM chunks WHERE session_id = ?", (sid,))
                 conn.commit()
             except Exception as exc:  # health: allow BLE001 -- fail-open session purge
-                logger.debug("tool-output-index: session purge failed: %s", exc, exc_info=True)
+                logger.debug(
+                    "tool-output-index: session purge failed: %s", exc, exc_info=True
+                )
                 try:
                     conn.rollback()
-                except Exception:  # health: allow BLE001 S110 -- rollback after purge fail
-                    logger.debug("tool-output-index: rollback after purge fail", exc_info=True)
+                except (
+                    Exception
+                ):  # health: allow BLE001 S110 -- rollback after purge fail
+                    logger.debug(
+                        "tool-output-index: rollback after purge fail", exc_info=True
+                    )
         conn.close()
     except Exception as exc:  # health: allow BLE001 -- fail-open session close
         logger.debug("tool-output-index: close failed: %s", exc, exc_info=True)
@@ -651,7 +923,9 @@ def _fallback_chunks(
     return [(int(r[0]), str(r[1])) for r in rows if r and r[1]]
 
 
-def _increment_access(conn: sqlite3.Connection, session_id: str, ids: list[int]) -> None:
+def _increment_access(
+    conn: sqlite3.Connection, session_id: str, ids: list[int]
+) -> None:
     if not ids:
         return
     uniq = list(dict.fromkeys(int(i) for i in ids if i is not None))
@@ -693,7 +967,9 @@ def _build_reply(
         try:
             conn.rollback()
         except Exception:  # health: allow BLE001 S110 -- rollback after increment fail
-            logger.debug("tool-output-index: rollback after access bump fail", exc_info=True)
+            logger.debug(
+                "tool-output-index: rollback after access bump fail", exc_info=True
+            )
     return _format_return([content for _cid, content in used], stored)
 
 
@@ -716,13 +992,19 @@ def on_transform_tool_result(
         if text is None:
             return None
 
+        n = len(text)
+        _record_result_size(sid, n)
+
         if _has_top_level_error(result, text):
             return None
 
-        n = len(text)
         if tool_name in _READ_FILE_TOOLS and n < READ_FILE_SKIP_BELOW:
             return None
         if n < REPLACE_TRIGGER:
+            return None
+
+        # StateComp: skip indexing during exploration (few large results).
+        if not _span_ready(sid):
             return None
 
         _ingest_hook_messages(sid, _kwargs)
@@ -749,9 +1031,13 @@ def on_transform_tool_result(
             return None
         lock = _locks.get(sid) or threading.Lock()
 
-        stored = _store_chunks(conn, lock, sid, tool_name or "", tool_call_id or "", chunks)
+        stored = _store_chunks(
+            conn, lock, sid, tool_name or "", tool_call_id or "", chunks
+        )
 
-        match = _fts_match_query(_derive_query(tool_name or "", text, args))
+        match = _fts_match_query(
+            _derive_query(tool_name or "", text, args, _query_tier_from_size(n))
+        )
         selected_rows: list[tuple[int, str]] = []
         with lock:
             if match:
@@ -762,7 +1048,9 @@ def on_transform_tool_result(
                 fused = _rrf_fuse(porter_ids, tri_ids, RRF_K)
                 selected_rows = _load_contents(conn, sid, fused)
             if len(selected_rows) < MAX_CHUNKS_RETURNED:
-                extra = _fallback_chunks(conn, sid, tool_call_id or "", MAX_CHUNKS_RETURNED)
+                extra = _fallback_chunks(
+                    conn, sid, tool_call_id or "", MAX_CHUNKS_RETURNED
+                )
                 seen_ids = {cid for cid, _ch in selected_rows}
                 for cid, ch in extra:
                     if cid not in seen_ids:
@@ -774,13 +1062,18 @@ def on_transform_tool_result(
 
         if ADVISORY_ONLY:
             return None
+        _note_indexed(sid, tool_name or "", tool_call_id or "", stored, n - len(reply))
         return reply
     except Exception as exc:  # health: allow BLE001 -- fail-open transform_tool_result
-        logger.debug("tool-output-index: transform_tool_result fail-open: %s", exc, exc_info=True)
+        logger.debug(
+            "tool-output-index: transform_tool_result fail-open: %s", exc, exc_info=True
+        )
         return None
 
 
-def on_post_llm_call(*, response: Any = None, session_id: str = "", **_kwargs: Any) -> None:
+def on_post_llm_call(
+    *, response: Any = None, session_id: str = "", **_kwargs: Any
+) -> None:
     """Cache last assistant turns as ACD/Wyner-Ziv side information."""
     try:
         text = _response_text(response)
@@ -788,14 +1081,20 @@ def on_post_llm_call(*, response: Any = None, session_id: str = "", **_kwargs: A
             text = _message_text(_kwargs.get("message"))
         _update_session_cache(session_id or "unknown", text)
     except Exception as exc:  # health: allow BLE001 -- fail-open post_llm_call
-        logger.debug("tool-output-index: on_post_llm_call fail-open: %s", exc, exc_info=True)
+        logger.debug(
+            "tool-output-index: on_post_llm_call fail-open: %s", exc, exc_info=True
+        )
 
 
 def on_session_end(*, session_id: str = "", **_kwargs: Any) -> None:
     try:
-        _close_session(session_id or "unknown", purge=True)
+        sid = session_id or "unknown"
+        _write_index_state(sid)
+        _close_session(sid, purge=True)
     except Exception as exc:  # health: allow BLE001 -- fail-open session end
-        logger.debug("tool-output-index: on_session_end fail-open: %s", exc, exc_info=True)
+        logger.debug(
+            "tool-output-index: on_session_end fail-open: %s", exc, exc_info=True
+        )
 
 
 def register(ctx: Any) -> None:
@@ -807,19 +1106,35 @@ def register(ctx: Any) -> None:
             return
         REPLACE_TRIGGER = int(ctx.get_config("replace_trigger_bytes", REPLACE_TRIGGER))
         SNIPPET_MAX = int(ctx.get_config("snippet_max_bytes", SNIPPET_MAX))
-        MAX_CHUNKS_RETURNED = int(ctx.get_config("max_chunks_returned", MAX_CHUNKS_RETURNED))
+        MAX_CHUNKS_RETURNED = int(
+            ctx.get_config("max_chunks_returned", MAX_CHUNKS_RETURNED)
+        )
         RRF_K = int(ctx.get_config("rrf_k", RRF_K))
         ADVISORY_ONLY = bool(ctx.get_config("advisory_only", ADVISORY_ONLY))
-        SKIP_CODE_SESSIONS = bool(ctx.get_config("skip_code_sessions", SKIP_CODE_SESSIONS))
-    except Exception as exc:  # health: allow BLE001 -- fail-open config read, keep defaults
-        logger.debug("tool-output-index: config read failed, using defaults: %s", exc, exc_info=True)
+        SKIP_CODE_SESSIONS = bool(
+            ctx.get_config("skip_code_sessions", SKIP_CODE_SESSIONS)
+        )
+    except (
+        Exception
+    ) as exc:  # health: allow BLE001 -- fail-open config read, keep defaults
+        logger.debug(
+            "tool-output-index: config read failed, using defaults: %s",
+            exc,
+            exc_info=True,
+        )
     ctx.register_hook("transform_tool_result", on_transform_tool_result)
     ctx.register_hook("on_session_end", on_session_end)
     try:
         ctx.register_hook("on_session_finalize", on_session_end)
-    except Exception:  # health: allow BLE001 S110 -- optional hook may be unknown to host
-        logger.debug("tool-output-index: on_session_finalize not registered", exc_info=True)
+    except (
+        Exception
+    ):  # health: allow BLE001 S110 -- optional hook may be unknown to host
+        logger.debug(
+            "tool-output-index: on_session_finalize not registered", exc_info=True
+        )
     try:
         ctx.register_hook("post_llm_call", on_post_llm_call)
-    except Exception:  # health: allow BLE001 S110 -- optional hook may be unknown to host
+    except (
+        Exception
+    ):  # health: allow BLE001 S110 -- optional hook may be unknown to host
         logger.debug("tool-output-index: post_llm_call not registered", exc_info=True)
