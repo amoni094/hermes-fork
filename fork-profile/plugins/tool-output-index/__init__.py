@@ -422,14 +422,14 @@ def _record_result_size(session_id: str, n: int) -> None:
 
 
 def _span_ready(session_id: str) -> bool:
-    """True when >=2 of last 5 results are > 4096 chars (bulk-read, not exploration)."""
+    """True when >=2 of last 5 results are >= 4096 chars (bulk-read, not exploration)."""
     sid = session_id or "unknown"
     try:
         with _cache_lock:
             buf = _recent_result_sizes.get(sid)
             if not buf:
                 return False
-            large = sum(1 for x in buf if x > _SPAN_BULK_CHARS)
+            large = sum(1 for x in buf if x >= _SPAN_BULK_CHARS)
         return large >= _SPAN_BULK_MIN
     except Exception:  # health: allow BLE001 -- fail-open: skip indexing
         logger.debug("tool-output-index: span readiness failed", exc_info=True)
@@ -826,7 +826,7 @@ def _store_chunks(
                     (session_id, tool_name, tool_call_id, idx, content, ts),
                 )
             conn.commit()
-        except Exception:
+        except Exception:  # health: allow BLE001 -- rollback then re-raise to caller fail-open
             conn.rollback()
             raise
     return len(chunks)

@@ -43,11 +43,11 @@ ALARM_PATH = HOME / ".hermes/cache/calibration-alarm.json"
 
 def get_db() -> sqlite3.Connection:
     parent = CALIBRATION_DB.parent
-    if not parent.exists():
-        try:
-            parent.mkdir(parents=True, exist_ok=True)
-        except PermissionError:
-            pass  # directory already exists with correct permissions
+    try:
+        parent.mkdir(parents=True, exist_ok=True)
+    except PermissionError:
+        if not parent.is_dir():
+            raise
     conn = sqlite3.connect(str(CALIBRATION_DB))
     conn.execute("""
         CREATE TABLE IF NOT EXISTS skill_calibration (

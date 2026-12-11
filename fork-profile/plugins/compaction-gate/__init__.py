@@ -1004,7 +1004,7 @@ def _indexed_tool_suppression(session_id: str) -> set[str]:
             if cid:
                 names.add(str(cid))
         return names
-    except Exception:
+    except Exception:  # health: allow BLE001 -- fail-open: no suppression if state unreadable
         return set()
 
 
