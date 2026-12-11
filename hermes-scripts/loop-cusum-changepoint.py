@@ -40,6 +40,15 @@ H_DEFAULT = 4.0
 H_CALIBRATION_TTL_HOURS = 72
 # Baseline window is 50; ARL0 at h=4 is ~37, so n<<50 is noise not a plant change.
 MIN_N_FOR_ALARM = 50
+# Legitimate plant changes (plugin deploys) — reset S=0, do not alarm that tick.
+# ts is git commit unix time for de4b442ad0 (tool-output-index).
+KNOWN_CHANGEPOINTS = [
+    {
+        'ts': 1796968649.0,
+        'reason': 'tool-output-index deployment: large tool outputs now return summaries instead of full text',
+        'commit': 'de4b442ad0',
+    },
+]
 
 
 def _atomic_write(path: Path, data: dict) -> None:
@@ -174,6 +183,9 @@ def load_cusum_state(path: Path | None = None) -> dict:
     p = path if path is not None else STATE_PATH
     try:
         data = json.loads(p.read_text(encoding='utf-8'))
+        cps = data.get('applied_changepoints') or []
+        if not isinstance(cps, list):
+            cps = []
         return {
             'S_pos': float(data.get('S_pos', 0.0) or 0.0),
             'S_neg': float(data.get('S_neg', 0.0) or 0.0),
@@ -181,16 +193,19 @@ def load_cusum_state(path: Path | None = None) -> dict:
             'fresh_start': False,
             'studentized': bool(data.get('studentized')),
             'last_sample_ts': float(data.get('last_sample_ts', 0.0) or 0.0),
+            'applied_changepoints': [str(x) for x in cps],
         }
     except Exception:
         return {
             'S_pos': 0.0, 'S_neg': 0.0, 'n_seen': 0,
             'fresh_start': True, 'studentized': False, 'last_sample_ts': 0.0,
+            'applied_changepoints': [],
         }
 
 
 def save_cusum_state(s_pos: float, s_neg: float, n_seen: int = 0, path: Path | None = None,
-                     studentized: bool = False, last_sample_ts: float = 0.0) -> None:
+                     studentized: bool = False, last_sample_ts: float = 0.0,
+                     applied_changepoints: list | None = None) -> None:
     p = path if path is not None else STATE_PATH
     payload = {
         'S_pos': float(s_pos),
@@ -199,6 +214,7 @@ def save_cusum_state(s_pos: float, s_neg: float, n_seen: int = 0, path: Path | N
         'n_seen': int(n_seen),
         'studentized': bool(studentized),
         'last_sample_ts': float(last_sample_ts),
+        'applied_changepoints': list(applied_changepoints or []),
     }
     _atomic_write(p, payload)
 
@@ -255,6 +271,26 @@ def run() -> dict:
     unit_mismatch = not state.get('studentized')
     n_after = len(xs)
     last_ts_out = recs[-1][1] if recs else last_ts
+    applied_cps = list(state.get('applied_changepoints') or [])
+    applied_now: list[dict] = []
+    latest_ts = last_ts_out if recs else last_ts
+    extra = os.environ.get('HERMES_RESET_CHANGEPOINT', '').strip()
+    extra_cps = list(KNOWN_CHANGEPOINTS)
+    if extra:
+        try:
+            extra_cps = extra_cps + [{'ts': float(extra), 'reason': f'cli_reset:{extra}'}]
+        except (TypeError, ValueError):
+            pass
+    for cp in extra_cps:
+        key = str(cp['ts'])
+        if key in applied_cps:
+            continue
+        if latest_ts >= float(cp['ts']):
+            state['S_pos'] = 0.0
+            state['S_neg'] = 0.0
+            state['fresh_start'] = True
+            applied_cps.append(key)
+            applied_now.append(cp)
     if n_seen < 0 or n_seen > len(xs) or unit_mismatch:
         state['S_pos'] = 0.0
         state['S_neg'] = 0.0
@@ -282,12 +318,20 @@ def run() -> dict:
     gated, reason = gate_alarm(
         len(xs), len(xs_new), out['S_plus'], out['S_minus'], h_effective, out['alarm'],
     )
-    if not gated:
+    if applied_now:
+        out['alarm'] = False
+        out['alarm_index'] = None
+        out['S_plus'] = 0.0
+        out['S_minus'] = 0.0
+        reason = 'known_changepoint:' + str(applied_now[0].get('reason') or applied_now[0]['ts'])
+        out['known_changepoints_applied'] = [cp.get('reason') or str(cp['ts']) for cp in applied_now]
+    elif not gated:
         out['alarm'] = False
         out['alarm_index'] = None
     else:
         out['alarm'] = True
     out['alarm_reason'] = reason
+    out['applied_changepoints'] = applied_cps
     out['n'] = len(xs)
     out['n_new'] = len(xs_new)
     out['mu0_raw'] = float(mu0)
@@ -303,6 +347,7 @@ def run() -> dict:
         save_cusum_state(
             out['S_plus'], out['S_minus'], n_after,
             studentized=True, last_sample_ts=last_ts_out,
+            applied_changepoints=applied_cps,
         )
     except OSError as exc:
         out['state_write_error'] = str(exc)
@@ -393,6 +438,8 @@ def self_test() -> int:
     a, why = gate_alarm(500, 3, 0.0, 0.0, 4.0, True)
     if not a or why != 'batch':
         failures.append('new samples with batch alarm must pass through')
+    if not KNOWN_CHANGEPOINTS or 'tool-output-index' not in str(KNOWN_CHANGEPOINTS[0].get('reason', '')):
+        failures.append('known changepoint for tool-output-index must be listed')
 
     if failures:
         print(json.dumps({'self_test': 'FAIL', 'failures': failures}))
@@ -404,9 +451,13 @@ def self_test() -> int:
 def main(argv=None) -> int:
     p = argparse.ArgumentParser()
     p.add_argument('--self-test', action='store_true')
+    p.add_argument('--reset-changepoint', type=float, default=None,
+                   help='Unix ts of a known changepoint; resets S=0 on this run')
     args = p.parse_args(argv)
     if args.self_test:
         return self_test()
+    if args.reset_changepoint is not None:
+        os.environ['HERMES_RESET_CHANGEPOINT'] = str(args.reset_changepoint)
     out = run()
     print(json.dumps({k: out.get(k) for k in (
         'n', 'alarm', 'alarm_index', 'recommendation', 'output')}))

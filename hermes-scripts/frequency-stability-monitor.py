@@ -23,7 +23,7 @@ import argparse
 import json
 import math
 import sqlite3
-from datetime import datetime, timezone, UTC
+from datetime import datetime, UTC
 from pathlib import Path
 import sys
 
@@ -40,7 +40,12 @@ ALARM_PATH = HOME / ".hermes/cache/freq-stability-alarm.json"
 # ── DB setup ───────────────────────────────────────────────────────────────────
 
 def get_db() -> sqlite3.Connection:
-    STABILITY_DB.parent.mkdir(parents=True, exist_ok=True)
+    parent = STABILITY_DB.parent
+    if not parent.exists():
+        try:
+            parent.mkdir(parents=True, exist_ok=True)
+        except PermissionError:
+            pass  # directory already exists with correct permissions
     conn = sqlite3.connect(str(STABILITY_DB))
     conn.execute("""
         CREATE TABLE IF NOT EXISTS freq_stability (
