@@ -1,0 +1,16 @@
+name: tool-output-index
+description: "Intercepts large tool outputs, indexes them in local SQLite FTS5, returns only relevant chunks to reduce context bloat by 95%+."
+hooks:
+  - transform_tool_result
+  - on_session_end
+settings:
+  enabled: true
+  replace_trigger_bytes: 4096
+  snippet_max_bytes: 800
+  max_chunks_returned: 3
+  advisory_only: false
+  rrf_k: 60
+  skip_code_sessions: true
+iss_gain: 0.05
+author: hermes-fork
+no_pip_deps: true

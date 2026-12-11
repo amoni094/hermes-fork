@@ -326,6 +326,7 @@ plugins:
     - compliance-score-hook
     - turn-behavior-logger
     - skill-latency-logger
+    - tool-output-index
     - billion-context
     - compaction-gate
     - lambda-tuner
@@ -399,6 +400,15 @@ plugins:
         block_on_critical: true
         warn_on_high: true
         max_eval_ms: 5
+    tool-output-index:
+      settings:
+        enabled: true
+        replace_trigger_bytes: 4096
+        snippet_max_bytes: 800
+        max_chunks_returned: 3
+        advisory_only: false
+        rrf_k: 60
+        skip_code_sessions: true
   disabled: []
 cron:
   allow_agent_scheduling: false
