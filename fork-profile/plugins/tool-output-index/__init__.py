@@ -5,6 +5,9 @@ returns only BM25+RRF top chunks plus a retrieval hint. Wyner-Ziv / rate-
 distortion: the agent rarely needs the verbatim dump, only the query-relevant
 parts.
 
+Anchored Context Distillation: never index/compress outputs whose n-grams
+overlap recent assistant citations (anchors). Floatsam may be indexed.
+
 Fail-open: exceptions never propagate. Skip returns None so first-string-wins
 does not shadow later transform_tool_result plugins (billion-context CCR).
 Replacement returns a str.
@@ -49,6 +52,12 @@ _CHUNK_MAX = 4096
 _FTS_TOKEN_LIMIT = 32
 _JSON_ERROR_PARSE_CAP = 256 * 1024
 
+_NGRAM_N = 5
+_ANCHOR_HIT_RATIO = 0.03
+_WZ_JACCARD = 0.40
+_RIF_ACCESS_WEIGHT = 0.1
+_ASSISTANT_CACHE_CHARS = 3000
+
 _TOKEN_RE = re.compile(r"[A-Za-z0-9_./:-]{2,}")
 _TOP_ERROR_RE = re.compile(r'^\s*\{\s*(?:"error"\s*:|\'error\'\s*:)')
 
@@ -57,6 +66,10 @@ _locks: dict[str, threading.Lock] = {}
 _trigram_ok: dict[str, bool] = {}
 _schema_ready: dict[str, bool] = {}
 _meta_lock = threading.Lock()
+
+# Last 2 assistant messages per session (ACD anchors + Wyner-Ziv side info).
+_session_messages: dict[str, list[str]] = {}
+_cache_lock = threading.Lock()
 
 _READ_FILE_TOOLS = frozenset({"read_file"})
 
@@ -167,6 +180,174 @@ def _derive_query(tool_name: str, text: str, args: Any) -> str:
     return f"{tool_name} {_args_summary(args)} {text[:200]}"
 
 
+def _clip_assistant(text: str) -> str:
+    if not text:
+        return ""
+    if len(text) <= _ASSISTANT_CACHE_CHARS:
+        return text
+    return text[-_ASSISTANT_CACHE_CHARS:]
+
+
+def _recent_assistant_text(session_id: str) -> str:
+    sid = session_id or "unknown"
+    with _cache_lock:
+        msgs = list(_session_messages.get(sid) or [])
+    blob = "\n".join(m for m in msgs[-2:] if isinstance(m, str) and m)
+    return _clip_assistant(blob)
+
+
+def _update_session_cache(session_id: str, text: str | None) -> None:
+    """Keep last 2 assistant snippets for this session_id."""
+    try:
+        sid = session_id or "unknown"
+        clipped = _clip_assistant(text or "")
+        with _cache_lock:
+            buf = _session_messages.setdefault(sid, [])
+            if clipped:
+                buf.append(clipped)
+            del buf[:-2]
+    except Exception:  # health: allow BLE001 -- fail-open session cache write
+        logger.debug("tool-output-index: session cache update failed", exc_info=True)
+
+
+def _clear_session_cache(session_id: str) -> None:
+    try:
+        sid = session_id or "unknown"
+        with _cache_lock:
+            _session_messages.pop(sid, None)
+    except Exception:  # health: allow BLE001 -- fail-open session cache clear
+        logger.debug("tool-output-index: session cache clear failed", exc_info=True)
+
+
+def _message_text(msg: Any) -> str:
+    if isinstance(msg, str):
+        return msg
+    if not isinstance(msg, dict):
+        content = getattr(msg, "content", None)
+        if isinstance(content, str):
+            return content
+        return ""
+    content = msg.get("content")
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts: list[str] = []
+        for part in content:
+            if isinstance(part, str):
+                parts.append(part)
+            elif isinstance(part, dict) and isinstance(part.get("text"), str):
+                parts.append(part["text"])
+        return "\n".join(parts)
+    return ""
+
+
+def _ingest_hook_messages(session_id: str, kwargs: dict[str, Any]) -> None:
+    """Overwrite cache from hook-provided history when the host supplies it."""
+    try:
+        msgs = kwargs.get("messages") or kwargs.get("session_messages")
+        if not isinstance(msgs, list) or not msgs:
+            _update_session_cache(session_id, None)
+            return
+        texts: list[str] = []
+        for msg in msgs:
+            role = ""
+            if isinstance(msg, dict):
+                role = str(msg.get("role") or "")
+            else:
+                role = str(getattr(msg, "role", "") or "")
+            if role not in ("assistant", "model"):
+                continue
+            text = _message_text(msg)
+            if text.strip():
+                texts.append(_clip_assistant(text))
+        sid = session_id or "unknown"
+        with _cache_lock:
+            _session_messages[sid] = texts[-2:]
+    except Exception:  # health: allow BLE001 -- fail-open message ingest
+        logger.debug("tool-output-index: ingest messages failed", exc_info=True)
+
+
+def build_query_ngrams(text: str, n: int = _NGRAM_N) -> set[str]:
+    """Extract whitespace 5-word grams from recent assistant text."""
+    try:
+        words = (text or "").lower().split()
+        if n <= 0 or len(words) < n:
+            return set()
+        return {" ".join(words[i : i + n]) for i in range(len(words) - n + 1)}
+    except Exception:  # health: allow BLE001 -- fail-open ngram extract
+        logger.debug("tool-output-index: ngram extract failed", exc_info=True)
+        return set()
+
+
+def _is_anchor(session_id: str, result_text: str) -> bool:
+    """True when assistant n-grams cite this result (hit_ratio >= 3%)."""
+    try:
+        grams = build_query_ngrams(_recent_assistant_text(session_id), _NGRAM_N)
+        if not grams:
+            return False
+        hay = (result_text or "").lower()
+        if not hay:
+            return False
+        hits = sum(1 for gram in grams if gram in hay)
+        return (hits / len(grams)) >= _ANCHOR_HIT_RATIO
+    except Exception:  # health: allow BLE001 -- fail-open: treat as floatsam
+        logger.debug("tool-output-index: anchor check failed", exc_info=True)
+        return False
+
+
+def _char_bigrams(text: str) -> set[str]:
+    s = text or ""
+    if len(s) < 2:
+        return set()
+    return {s[i : i + 2] for i in range(len(s) - 1)}
+
+
+def _redundancy_score(session_id: str, result_text: str) -> float:
+    """Character-bigram Jaccard vs last 3000 chars of assistant side info."""
+    try:
+        prior = _recent_assistant_text(session_id)
+        left = _char_bigrams(result_text or "")
+        right = _char_bigrams(prior)
+        if not left or not right:
+            return 0.0
+        inter = len(left & right)
+        union = len(left | right)
+        if union <= 0:
+            return 0.0
+        return inter / union
+    except Exception:  # health: allow BLE001 -- fail-open: not redundant
+        logger.debug("tool-output-index: wyner-ziv score failed", exc_info=True)
+        return 0.0
+
+
+def _response_text(response: Any) -> str:
+    if response is None:
+        return ""
+    if isinstance(response, str):
+        return response
+    if isinstance(response, dict):
+        for key in ("content", "text", "message", "response"):
+            val = response.get(key)
+            if isinstance(val, str) and val.strip():
+                return val
+        try:
+            return json.dumps(response, ensure_ascii=False, default=str)
+        except Exception:  # health: allow BLE001 -- fail-open response coerce
+            logger.debug("tool-output-index: response json failed", exc_info=True)
+            try:
+                return str(response)
+            except Exception:  # health: allow BLE001 S110 -- str() of response
+                return ""
+    content = getattr(response, "content", None)
+    if isinstance(content, str):
+        return content
+    try:
+        return str(response)
+    except Exception:  # health: allow BLE001 -- fail-open response str
+        logger.debug("tool-output-index: response str failed", exc_info=True)
+        return ""
+
+
 def _fts_match_query(raw: str) -> str:
     tokens: list[str] = []
     seen: set[str] = set()
@@ -206,10 +387,16 @@ def _ensure_schema(conn: sqlite3.Connection, sid_key: str) -> None:
             tool_call_id TEXT,
             chunk_idx INTEGER,
             content TEXT,
-            ts REAL
+            ts REAL,
+            access_count INTEGER DEFAULT 0
         )
         """
     )
+    try:
+        conn.execute("ALTER TABLE chunks ADD COLUMN access_count INTEGER DEFAULT 0")
+    except sqlite3.OperationalError as exc:
+        if "duplicate" not in str(exc).lower():
+            raise
     conn.execute(
         "CREATE INDEX IF NOT EXISTS chunks_session_idx ON chunks(session_id)"
     )
@@ -312,6 +499,7 @@ def _get_conn(session_id: str) -> sqlite3.Connection | None:
 
 def _close_session(session_id: str, *, purge: bool = True) -> None:
     sid = session_id or "unknown"
+    _clear_session_cache(sid)
     with _meta_lock:
         conn = _conns.pop(sid, None)
         lock = _locks.pop(sid, None)
@@ -372,17 +560,18 @@ def _store_chunks(
     return len(chunks)
 
 
-def _search_ids(
+def _fts_search(
     conn: sqlite3.Connection,
     table: str,
     match: str,
     session_id: str,
     limit: int,
 ) -> list[int]:
+    """BM25 retrieve, then RIF-adjust: raw / (1 + 0.1 * access_count)."""
     if table not in ("chunks_fts", "chunks_trigram"):
         return []
     sql = (
-        f"SELECT chunks.id FROM {table} "
+        f"SELECT chunks.id, bm25({table}) FROM {table} "
         f"JOIN chunks ON chunks.id = {table}.rowid "
         f"WHERE {table} MATCH ? AND chunks.session_id = ? "
         f"ORDER BY bm25({table}) LIMIT ?"
@@ -392,15 +581,46 @@ def _search_ids(
     except sqlite3.OperationalError as exc:
         logger.debug("tool-output-index: MATCH failed on %s: %s", table, exc)
         return []
-    return [int(r[0]) for r in rows]
+    if not rows:
+        return []
+    ids = [int(r[0]) for r in rows]
+    scores = {int(r[0]): float(r[1] if r[1] is not None else 0.0) for r in rows}
+    counts: dict[int, int] = {}
+    try:
+        placeholders = ",".join("?" * len(ids))
+        count_rows = conn.execute(
+            f"SELECT id, access_count FROM chunks WHERE id IN ({placeholders})",
+            ids,
+        ).fetchall()
+        counts = {int(r[0]): int(r[1] or 0) for r in count_rows}
+    except sqlite3.OperationalError as exc:
+        logger.debug("tool-output-index: access_count lookup failed: %s", exc)
+        counts = {}
+    ranked: list[tuple[int, float]] = []
+    for cid in ids:
+        raw = scores.get(cid, 0.0)
+        adj = raw / (1.0 + _RIF_ACCESS_WEIGHT * counts.get(cid, 0))
+        ranked.append((cid, adj))
+    ranked.sort(key=lambda kv: kv[1])
+    return [cid for cid, _adj in ranked]
+
+
+def _search_ids(
+    conn: sqlite3.Connection,
+    table: str,
+    match: str,
+    session_id: str,
+    limit: int,
+) -> list[int]:
+    return _fts_search(conn, table, match, session_id, limit)
 
 
 def _load_contents(
     conn: sqlite3.Connection, session_id: str, ids: list[int]
-) -> list[str]:
+) -> list[tuple[int, str]]:
     if not ids:
         return []
-    out: list[str] = []
+    out: list[tuple[int, str]] = []
     seen: set[int] = set()
     for cid in ids:
         if cid in seen:
@@ -411,7 +631,7 @@ def _load_contents(
             (cid, session_id),
         ).fetchone()
         if row and row[0]:
-            out.append(str(row[0]))
+            out.append((cid, str(row[0])))
         if len(out) >= MAX_CHUNKS_RETURNED:
             break
     return out
@@ -419,16 +639,30 @@ def _load_contents(
 
 def _fallback_chunks(
     conn: sqlite3.Connection, session_id: str, tool_call_id: str, n: int
-) -> list[str]:
+) -> list[tuple[int, str]]:
     rows = conn.execute(
         """
-        SELECT content FROM chunks
+        SELECT id, content FROM chunks
         WHERE session_id = ? AND tool_call_id = ?
         ORDER BY chunk_idx ASC LIMIT ?
         """,
         (session_id, tool_call_id, n),
     ).fetchall()
-    return [str(r[0]) for r in rows if r and r[0]]
+    return [(int(r[0]), str(r[1])) for r in rows if r and r[1]]
+
+
+def _increment_access(conn: sqlite3.Connection, session_id: str, ids: list[int]) -> None:
+    if not ids:
+        return
+    uniq = list(dict.fromkeys(int(i) for i in ids if i is not None))
+    if not uniq:
+        return
+    placeholders = ",".join("?" * len(uniq))
+    conn.execute(
+        f"UPDATE chunks SET access_count = COALESCE(access_count, 0) + 1 "
+        f"WHERE id IN ({placeholders}) AND session_id = ?",
+        [*uniq, session_id],
+    )
 
 
 def _format_return(chunks: list[str], stored: int) -> str:
@@ -441,6 +675,26 @@ def _format_return(chunks: list[str], stored: int) -> str:
         "Use ctx_search(query) or hermes search to retrieve more.]"
     )
     return "\n\n".join(snippets + [hint])
+
+
+def _build_reply(
+    conn: sqlite3.Connection,
+    session_id: str,
+    rows: list[tuple[int, str]],
+    stored: int,
+) -> str:
+    """Format top-N chunks and increment RIF access_count for those rows."""
+    used = rows[:MAX_CHUNKS_RETURNED]
+    try:
+        _increment_access(conn, session_id, [cid for cid, _content in used])
+        conn.commit()
+    except Exception:  # health: allow BLE001 -- fail-open access increment
+        logger.debug("tool-output-index: access_count increment failed", exc_info=True)
+        try:
+            conn.rollback()
+        except Exception:  # health: allow BLE001 S110 -- rollback after increment fail
+            logger.debug("tool-output-index: rollback after access bump fail", exc_info=True)
+    return _format_return([content for _cid, content in used], stored)
 
 
 def on_transform_tool_result(
@@ -471,6 +725,21 @@ def on_transform_tool_result(
         if n < REPLACE_TRIGGER:
             return None
 
+        _ingest_hook_messages(sid, _kwargs)
+
+        # ACD: cited outputs are anchors — never index/compress them.
+        if _is_anchor(sid, text):
+            return None
+
+        # Wyner-Ziv: high redundancy with recent assistant side information.
+        jaccard = _redundancy_score(sid, text)
+        if jaccard > _WZ_JACCARD:
+            pct = round(jaccard * 100)
+            return (
+                f"[tool-output-index: result is {pct}% redundant "
+                "with recent context — suppressed]"
+            )
+
         chunks = _chunk_text(text)
         if not chunks:
             return None
@@ -483,31 +752,43 @@ def on_transform_tool_result(
         stored = _store_chunks(conn, lock, sid, tool_name or "", tool_call_id or "", chunks)
 
         match = _fts_match_query(_derive_query(tool_name or "", text, args))
-        selected: list[str] = []
+        selected_rows: list[tuple[int, str]] = []
         with lock:
             if match:
-                porter_ids = _search_ids(conn, "chunks_fts", match, sid, 20)
+                porter_ids = _fts_search(conn, "chunks_fts", match, sid, 20)
                 tri_ids: list[int] = []
                 if _trigram_ok.get(sid, False):
-                    tri_ids = _search_ids(conn, "chunks_trigram", match, sid, 20)
+                    tri_ids = _fts_search(conn, "chunks_trigram", match, sid, 20)
                 fused = _rrf_fuse(porter_ids, tri_ids, RRF_K)
-                selected = _load_contents(conn, sid, fused)
-            if len(selected) < MAX_CHUNKS_RETURNED:
+                selected_rows = _load_contents(conn, sid, fused)
+            if len(selected_rows) < MAX_CHUNKS_RETURNED:
                 extra = _fallback_chunks(conn, sid, tool_call_id or "", MAX_CHUNKS_RETURNED)
-                seen_txt = set(selected)
-                for ch in extra:
-                    if ch not in seen_txt:
-                        selected.append(ch)
-                        seen_txt.add(ch)
-                    if len(selected) >= MAX_CHUNKS_RETURNED:
+                seen_ids = {cid for cid, _ch in selected_rows}
+                for cid, ch in extra:
+                    if cid not in seen_ids:
+                        selected_rows.append((cid, ch))
+                        seen_ids.add(cid)
+                    if len(selected_rows) >= MAX_CHUNKS_RETURNED:
                         break
+            reply = _build_reply(conn, sid, selected_rows, stored)
 
         if ADVISORY_ONLY:
             return None
-        return _format_return(selected, stored)
+        return reply
     except Exception as exc:  # health: allow BLE001 -- fail-open transform_tool_result
         logger.debug("tool-output-index: transform_tool_result fail-open: %s", exc, exc_info=True)
         return None
+
+
+def on_post_llm_call(*, response: Any = None, session_id: str = "", **_kwargs: Any) -> None:
+    """Cache last assistant turns as ACD/Wyner-Ziv side information."""
+    try:
+        text = _response_text(response)
+        if not text:
+            text = _message_text(_kwargs.get("message"))
+        _update_session_cache(session_id or "unknown", text)
+    except Exception as exc:  # health: allow BLE001 -- fail-open post_llm_call
+        logger.debug("tool-output-index: on_post_llm_call fail-open: %s", exc, exc_info=True)
 
 
 def on_session_end(*, session_id: str = "", **_kwargs: Any) -> None:
@@ -538,3 +819,7 @@ def register(ctx: Any) -> None:
         ctx.register_hook("on_session_finalize", on_session_end)
     except Exception:  # health: allow BLE001 S110 -- optional hook may be unknown to host
         logger.debug("tool-output-index: on_session_finalize not registered", exc_info=True)
+    try:
+        ctx.register_hook("post_llm_call", on_post_llm_call)
+    except Exception:  # health: allow BLE001 S110 -- optional hook may be unknown to host
+        logger.debug("tool-output-index: post_llm_call not registered", exc_info=True)
