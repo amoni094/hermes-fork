@@ -34,9 +34,7 @@ except ImportError:
         hh = os.environ.get("HERMES_HOME", "").strip()
         if hh:
             return Path(hh).expanduser()
-        return (
-            Path.home() / ".hermes"
-        )  # health: allow HX001 -- standalone plugin fallback
+        return Path.home() / ".hermes"  # health: allow HX001 -- standalone plugin fallback
 
 
 logger = logging.getLogger("tool-output-index")

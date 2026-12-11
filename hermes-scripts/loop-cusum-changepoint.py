@@ -254,7 +254,7 @@ def _sigma_from_cal(cal_path: Path | None = None) -> float | None:
         return None
 
 
-def run() -> dict:
+def run(reset_changepoint: float | None = None) -> dict:
     recs = load_error_records()
     xs = [e for e, _ in recs]
     mu0, baseline_warning = load_mu0(xs)
@@ -274,11 +274,12 @@ def run() -> dict:
     applied_cps = list(state.get('applied_changepoints') or [])
     applied_now: list[dict] = []
     latest_ts = last_ts_out if recs else last_ts
-    extra = os.environ.get('HERMES_RESET_CHANGEPOINT', '').strip()
     extra_cps = list(KNOWN_CHANGEPOINTS)
-    if extra:
+    if reset_changepoint is not None:
         try:
-            extra_cps = extra_cps + [{'ts': float(extra), 'reason': f'cli_reset:{extra}'}]
+            extra_cps = extra_cps + [
+                {'ts': float(reset_changepoint), 'reason': f'cli_reset:{reset_changepoint}'}
+            ]
         except (TypeError, ValueError):
             pass
     for cp in extra_cps:
@@ -456,9 +457,7 @@ def main(argv=None) -> int:
     args = p.parse_args(argv)
     if args.self_test:
         return self_test()
-    if args.reset_changepoint is not None:
-        os.environ['HERMES_RESET_CHANGEPOINT'] = str(args.reset_changepoint)
-    out = run()
+    out = run(reset_changepoint=args.reset_changepoint)
     print(json.dumps({k: out.get(k) for k in (
         'n', 'alarm', 'alarm_index', 'recommendation', 'output')}))
     return 1 if out.get('write_error') else 0  # ADV2-017: alarm is not a process failure

@@ -165,7 +165,7 @@ def _plugin_source_trees(plugin_dir: pathlib.Path) -> list[ast.AST]:
             continue
         try:
             trees.append(ast.parse(py.read_text(encoding="utf-8")))
-        except Exception:
+        except Exception:  # health: allow BLE001 -- skip unreadable plugin files
             continue
     return trees
 
