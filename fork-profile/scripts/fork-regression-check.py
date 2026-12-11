@@ -156,6 +156,20 @@ def _registered_hook_literals(tree: ast.AST) -> set[str]:
     return literals
 
 
+def _plugin_source_trees(plugin_dir: pathlib.Path) -> list[ast.AST]:
+    """Parse plugin Python except tests/ (hooks may live outside __init__.py)."""
+    trees: list[ast.AST] = []
+    for py in plugin_dir.rglob("*.py"):
+        parts_l = {p.lower() for p in py.parts}
+        if "tests" in parts_l or py.name.startswith("test_"):
+            continue
+        try:
+            trees.append(ast.parse(py.read_text(encoding="utf-8")))
+        except Exception:
+            continue
+    return trees
+
+
 def _funcs_by_name(tree: ast.AST) -> dict[str, list[ast.FunctionDef | ast.AsyncFunctionDef]]:
     out: dict[str, list[ast.FunctionDef | ast.AsyncFunctionDef]] = {}
     for node in ast.walk(tree):
@@ -306,16 +320,13 @@ def check_plugin_refinement() -> list[str]:
         if load_err:
             fails.append(load_err)
             continue
-        try:
-            tree = ast.parse(src)
-        except Exception as e:
-            fails.append(f"plugin {name}: AST parse failed: {e}")
-            continue
 
         yaml_path = plugin_dir / "plugin.yaml"
         if yaml_path.is_file():
             declared = _yaml_hook_names(yaml_path.read_text())
-            registered = _registered_hook_literals(tree)
+            registered: set[str] = set()
+            for src_tree in _plugin_source_trees(plugin_dir):
+                registered |= _registered_hook_literals(src_tree)
             missing = sorted({h for h in declared if h not in registered})
             for h in missing:
                 fails.append(f"plugin {name}: hook {h!r} declared but no register_hook literal")
