@@ -21,6 +21,16 @@ import time
 from pathlib import Path
 from typing import Any
 
+try:
+    from hermes_constants import get_hermes_home
+except ImportError:
+
+    def get_hermes_home() -> Path:
+        hh = os.environ.get("HERMES_HOME", "").strip()
+        if hh:
+            return Path(hh).expanduser()
+        return Path.home() / ".hermes"  # health: allow HX001 -- standalone plugin fallback
+
 logger = logging.getLogger("tool-output-index")
 
 ISS_GAIN = 0.05
@@ -52,8 +62,7 @@ _READ_FILE_TOOLS = frozenset({"read_file"})
 
 
 def _profile_root() -> Path:
-    hh = os.environ.get("HERMES_HOME", "").strip()
-    base = Path(hh).expanduser() if hh else Path.home() / ".hermes"
+    base = get_hermes_home()
     if base.parent.name == "profiles":
         return base
     profile = os.environ.get("HERMES_PROFILE", "fork").strip() or "fork"
@@ -73,7 +82,8 @@ def _session_type(session_id: str) -> str:
         data = json.loads(p.read_text(encoding="utf-8"))
         if session_id and data.get("session_id") == session_id:
             return str(data.get("label") or "unknown")
-    except Exception:
+    except Exception:  # health: allow BLE001 -- fail-open session-type read
+        logger.debug("tool-output-index: session-type read failed", exc_info=True)
         return "unknown"
     return "unknown"
 
@@ -96,11 +106,13 @@ def _coerce_text(result: Any) -> str | None:
     if isinstance(result, dict):
         try:
             return json.dumps(result, ensure_ascii=False, default=str)
-        except Exception:
+        except Exception:  # health: allow BLE001 -- fail-open json.dumps
+            logger.debug("tool-output-index: dict coerce failed", exc_info=True)
             return str(result)
     try:
         return str(result)
-    except Exception:
+    except Exception:  # health: allow BLE001 -- fail-open str()
+        logger.debug("tool-output-index: str coerce failed", exc_info=True)
         return None
 
 
@@ -115,7 +127,8 @@ def _has_top_level_error(result: Any, text: str) -> bool:
     sample = stripped if len(stripped) <= _JSON_ERROR_PARSE_CAP else stripped[:_JSON_ERROR_PARSE_CAP]
     try:
         obj, _end = json.JSONDecoder().raw_decode(sample)
-    except Exception:
+    except Exception:  # health: allow BLE001 -- non-JSON tool output is not an error payload
+        logger.debug("tool-output-index: error-key parse skipped", exc_info=True)
         return False
     return isinstance(obj, dict) and "error" in obj
 
@@ -145,7 +158,8 @@ def _args_summary(args: Any) -> str:
         if isinstance(args, dict):
             return json.dumps(args, ensure_ascii=False, default=str)[:200]
         return str(args)[:200]
-    except Exception:
+    except Exception:  # health: allow BLE001 -- fail-open args summary
+        logger.debug("tool-output-index: args summary failed", exc_info=True)
         return ""
 
 
@@ -282,16 +296,17 @@ def _get_conn(session_id: str) -> sqlite3.Connection | None:
             try:
                 os.chmod(path, 0o600)
             except OSError:
-                pass
+                logger.debug("tool-output-index: chmod 0o600 failed", exc_info=True)
             _conns[sid] = conn
             _locks.setdefault(sid, threading.Lock())
             return conn
-        except Exception:
+        except Exception:  # health: allow BLE001 -- fail-open DB open; caller skips
+            logger.debug("tool-output-index: db open failed", exc_info=True)
             if conn is not None:
                 try:
                     conn.close()
-                except Exception:
-                    pass
+                except Exception:  # health: allow BLE001 S110 -- close during open-failure
+                    logger.debug("tool-output-index: close after open fail", exc_info=True)
             raise
 
 
@@ -312,21 +327,21 @@ def _close_session(session_id: str, *, purge: bool = True) -> None:
                 conn.execute("BEGIN IMMEDIATE")
                 conn.execute("DELETE FROM chunks WHERE session_id = ?", (sid,))
                 conn.commit()
-            except Exception as exc:
-                logger.debug("tool-output-index: session purge failed: %s", exc)
+            except Exception as exc:  # health: allow BLE001 -- fail-open session purge
+                logger.debug("tool-output-index: session purge failed: %s", exc, exc_info=True)
                 try:
                     conn.rollback()
-                except Exception:
-                    pass
+                except Exception:  # health: allow BLE001 S110 -- rollback after purge fail
+                    logger.debug("tool-output-index: rollback after purge fail", exc_info=True)
         conn.close()
-    except Exception as exc:
-        logger.debug("tool-output-index: close failed: %s", exc)
+    except Exception as exc:  # health: allow BLE001 -- fail-open session close
+        logger.debug("tool-output-index: close failed: %s", exc, exc_info=True)
     finally:
         if lock is not None:
             try:
                 lock.release()
             except RuntimeError:
-                pass
+                logger.debug("tool-output-index: lock release skipped", exc_info=True)
 
 
 def _store_chunks(
@@ -490,16 +505,16 @@ def on_transform_tool_result(
         if ADVISORY_ONLY:
             return None
         return _format_return(selected, stored)
-    except Exception as exc:
-        logger.debug("tool-output-index: transform_tool_result fail-open: %s", exc)
+    except Exception as exc:  # health: allow BLE001 -- fail-open transform_tool_result
+        logger.debug("tool-output-index: transform_tool_result fail-open: %s", exc, exc_info=True)
         return None
 
 
 def on_session_end(*, session_id: str = "", **_kwargs: Any) -> None:
     try:
         _close_session(session_id or "unknown", purge=True)
-    except Exception as exc:
-        logger.debug("tool-output-index: on_session_end fail-open: %s", exc)
+    except Exception as exc:  # health: allow BLE001 -- fail-open session end
+        logger.debug("tool-output-index: on_session_end fail-open: %s", exc, exc_info=True)
 
 
 def register(ctx: Any) -> None:
@@ -515,11 +530,11 @@ def register(ctx: Any) -> None:
         RRF_K = int(ctx.get_config("rrf_k", RRF_K))
         ADVISORY_ONLY = bool(ctx.get_config("advisory_only", ADVISORY_ONLY))
         SKIP_CODE_SESSIONS = bool(ctx.get_config("skip_code_sessions", SKIP_CODE_SESSIONS))
-    except Exception as exc:
-        logger.debug("tool-output-index: config read failed, using defaults: %s", exc)
+    except Exception as exc:  # health: allow BLE001 -- fail-open config read, keep defaults
+        logger.debug("tool-output-index: config read failed, using defaults: %s", exc, exc_info=True)
     ctx.register_hook("transform_tool_result", on_transform_tool_result)
     ctx.register_hook("on_session_end", on_session_end)
     try:
         ctx.register_hook("on_session_finalize", on_session_end)
-    except Exception:
-        pass
+    except Exception:  # health: allow BLE001 S110 -- optional hook may be unknown to host
+        logger.debug("tool-output-index: on_session_finalize not registered", exc_info=True)
