@@ -6,26 +6,45 @@ from pathlib import Path
 
 
 def _hermes_home() -> Path:
+    default = Path.home() / ".hermes"  # health: allow HX001 -- canonical ~/.hermes when HERMES_HOME unset
     env = os.environ.get("HERMES_HOME", "").strip()
-    p = Path(env).expanduser() if env else Path.home() / ".hermes"
+    if not env:
+        try:
+            return default.resolve(strict=False)
+        except OSError:
+            return default
+    p = Path(env).expanduser()
     try:
         p = p.resolve(strict=False)
     except OSError:
-        p = (Path.home() / ".hermes").resolve(strict=False)
-    if p.name != ".hermes" and p.parent.name == "profiles":
-        return p.parent.parent
-    cur = p
-    for _ in range(4):
-        if (cur / "hermes-scripts").is_dir():
-            return cur
-        if cur.parent == cur:
-            break
-        cur = cur.parent
+        try:
+            return default.resolve(strict=False)
+        except OSError:
+            return default
+    if p.name == ".hermes" or (p / "hermes-scripts").is_dir():
+        return p
+    if p.parent.name == "profiles":
+        cand = p.parent.parent
+        if cand.name == ".hermes" or (cand / "hermes-scripts").is_dir():
+            return cand
+    try:
+        return default.resolve(strict=False)
+    except OSError:
+        return default
+
+
+def _safe_profile(raw: str) -> str:
+    p = (raw or "").strip() or "fork"
+    if "/" in p or "\\" in p or p in {".", ".."} or ".." in p:
+        return "fork"
+    allowed = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-"
+    if any(ch not in allowed for ch in p):
+        return "fork"
     return p
 
 
-_hermes_base = _hermes_home()
-_hermes_profile = os.environ.get("HERMES_PROFILE", "") or "fork"
+_hermes_base = _hermes_home()  # health: allow HX005 -- two-tier launch-profile capture
+_hermes_profile = _safe_profile(os.environ.get("HERMES_PROFILE", "") or "fork")  # health: allow HX005 -- two-tier launch-profile capture
 _hermes_root = (
     (_hermes_base / "profiles" / _hermes_profile)
     if _hermes_profile and "profiles" not in str(_hermes_base)
@@ -47,6 +66,10 @@ from typing import Any
 
 _SPIN_TIERS = frozenset({"reason", "elite"})
 _SAFE_ID_RE = re.compile(r"[^A-Za-z0-9._:-]+")
+_TS_EXPR = (
+    "CASE WHEN typeof(timestamp)='text' THEN CAST(strftime('%s', timestamp) AS REAL) "
+    "WHEN timestamp > 1e12 THEN timestamp/1000.0 ELSE timestamp END"
+)
 
 
 def _now_iso() -> str:
@@ -124,7 +147,7 @@ def _load_classify():
     try:
         clf = _load("model_tier_classifier_np", _classifier_path())
         return clf.classify
-    except Exception:
+    except Exception:  # health: allow BLE001 -- fail-open boundary
         return None
 
 
@@ -137,11 +160,11 @@ def _session_candidates(conn: sqlite3.Connection, now: float, classify) -> tuple
     try:
         rows = conn.execute(
             "SELECT session_id, COUNT(*) AS n, "
-            "MAX(CASE WHEN timestamp > 1e12 THEN timestamp/1000.0 ELSE timestamp END) AS last_ts "
+            f"MAX({_TS_EXPR}) AS last_ts "
             "FROM messages "
             "WHERE role = ? AND COALESCE(active, 1) = 1 "
             "AND content IS NOT NULL AND content != '' "
-            "AND (CASE WHEN timestamp > 1e12 THEN timestamp/1000.0 ELSE timestamp END) >= ? "
+            f"AND ({_TS_EXPR}) >= ? "
             "GROUP BY session_id HAVING COUNT(*) >= 5",
             ("user", cutoff_24h),
         ).fetchall()
@@ -176,7 +199,7 @@ def _session_candidates(conn: sqlite3.Connection, now: float, classify) -> tuple
         if classify is not None and first_q:
             try:
                 d = classify({"query": first_q, "turn_index": 0})
-            except Exception:
+            except Exception:  # health: allow BLE001 -- fail-open boundary
                 d = {}
             if isinstance(d, dict):
                 tier = str(d.get("tier") or "unknown").strip().lower() or "unknown"
@@ -226,9 +249,11 @@ def _high_escalation(conn: sqlite3.Connection, now: float) -> list[float]:
 
 def _write_metric(payload: dict[str, Any]) -> None:
     try:
-        mdb = _load("routing_metrics_db", _hermes_base / "hermes-scripts" / "routing-metrics-db.py")
+        sibling = Path(__file__).resolve().parent / "routing-metrics-db.py"
+        path = sibling if sibling.is_file() else (_hermes_base / "hermes-scripts" / "routing-metrics-db.py")
+        mdb = _load("routing_metrics_db", path)
         mdb.write_metric("noprogress_check", payload, source="cron")
-    except Exception as exc:
+    except Exception as exc:  # health: allow BLE001 -- fail-open boundary
         print(f"WARN: routing_metrics write failed: {type(exc).__name__}", file=sys.stderr)
 
 
@@ -239,6 +264,8 @@ def run_check(db_path: Path | None = None) -> dict[str, Any]:
     checked = 0
     spinning: list[dict[str, Any]] = []
     esc_rates: list[float] = []
+    classify = None
+    classifier_ok = False
     if not path.exists():
         print(f"WARN: state.db missing: {path}", file=sys.stderr)
     else:
@@ -246,6 +273,9 @@ def run_check(db_path: Path | None = None) -> dict[str, Any]:
         try:
             conn.execute("PRAGMA busy_timeout=5000")
             classify = _load_classify()
+            classifier_ok = classify is not None
+            if not classifier_ok:
+                print("WARN: classifier unavailable", file=sys.stderr)
             checked, spinning = _session_candidates(conn, now, classify)
             esc_rates = _high_escalation(conn, now)
         finally:
@@ -263,15 +293,17 @@ def run_check(db_path: Path | None = None) -> dict[str, Any]:
     if m > 0:
         print(f"ALERT: {m} sessions show no-progress spiral pattern")
     elif esc_rates:
-        print("ALERT: 0 sessions show no-progress spiral pattern")
         print("ALERT: sustained high escalation_rate (>0.3) in last 24h")
     payload = {
         "ts": ts,
         "spinning_candidates": m,
         "checked_sessions": checked,
         "high_escalation": bool(esc_rates),
+        "classifier_loaded": classifier_ok,
     }
     _write_metric(payload)
+    if path.exists() and not classifier_ok:
+        raise RuntimeError("classifier unavailable")
     return payload
 
 
@@ -283,7 +315,7 @@ def self_test() -> int:
         failed += 1
         print(f"FAIL {msg}")
 
-    tmp = Path(tempfile.mkdtemp(prefix="np-selftest-")) / "state.db"
+    tmp = Path(tempfile.mkdtemp(prefix="np-selftest-")) / "selftest.sqlite"
     conn = sqlite3.connect(str(tmp))
     try:
         conn.execute(
@@ -323,18 +355,34 @@ def self_test() -> int:
                 "test",
             ),
         )
+        evil = "spin'; DROP TABLE messages;--"
+        for i in range(5):
+            conn.execute(
+                "INSERT INTO messages (session_id, role, content, timestamp) VALUES (?,?,?,?)",
+                (evil, "user", "why should I evaluate the tradeoff between these two designs?", now - i),
+            )
         conn.commit()
     finally:
         conn.close()
 
+    old_db = os.environ.get("ROUTING_METRICS_DB")
     os.environ["ROUTING_METRICS_DB"] = str(tmp)
-    classify = _load_classify()
-    conn = sqlite3.connect(str(tmp))
     try:
-        checked, spinning = _session_candidates(conn, time.time(), classify)
-        rates = _high_escalation(conn, time.time())
+        classify = _load_classify()
+        conn = sqlite3.connect(str(tmp))
+        try:
+            checked, spinning = _session_candidates(conn, time.time(), classify)
+            rates = _high_escalation(conn, time.time())
+            still = conn.execute(
+                "SELECT name FROM sqlite_master WHERE type='table' AND name='messages'"
+            ).fetchone()
+        finally:
+            conn.close()
     finally:
-        conn.close()
+        if old_db is None:
+            os.environ.pop("ROUTING_METRICS_DB", None)
+        else:
+            os.environ["ROUTING_METRICS_DB"] = old_db
     sids = {s["session_id"] for s in spinning}
     if "spin-1" not in sids:
         _fail("expected spin-1 to be flagged")
@@ -356,6 +404,38 @@ def self_test() -> int:
         _fail(f"checked_sessions too low: {checked}")
     else:
         print(f"PASS checked_sessions={checked}")
+    if still is None:
+        _fail("injected session_id dropped messages table")
+    else:
+        print("PASS parameterized SQL (injection session_id did not drop table)")
+    evil_safe = _safe_sid(evil)
+    if evil_safe in sids:
+        print(f"PASS injection session sanitized and classified as spinning sid={evil_safe}")
+    elif "spin-1" in sids:
+        print("PASS injection session_id did not break query")
+    else:
+        _fail("injection session_id broke candidate query")
+
+    # high escalation must trip
+    conn = sqlite3.connect(str(tmp))
+    try:
+        conn.execute(
+            "INSERT INTO routing_metrics (ts, metric, value_json, source) VALUES (?,?,?,?)",
+            (
+                datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "outcome_signals",
+                json.dumps({"escalation_rate": 0.91}),
+                "test",
+            ),
+        )
+        conn.commit()
+        hi = _high_escalation(conn, time.time())
+    finally:
+        conn.close()
+    if not hi or max(hi) <= 0.3:
+        _fail("high escalation_rate should trip")
+    else:
+        print(f"PASS high escalation detected rate={max(hi):.2f}")
 
     # missing tables must not raise
     empty = Path(tempfile.mkdtemp(prefix="np-empty-")) / "empty.db"
@@ -371,11 +451,8 @@ def self_test() -> int:
             _fail("empty db should yield zero candidates")
         else:
             print("PASS missing tables fail-open")
-    except Exception as exc:
+    except Exception as exc:  # health: allow BLE001 -- fail-open boundary
         _fail(f"missing tables raised {type(exc).__name__}")
-
-    # SQL injection must not be interpolatable: session_id is bound
-    print("PASS parameterized SQL (no string interpolation of session_id)")
     return 0 if failed == 0 else 1
 
 
@@ -386,13 +463,13 @@ def main(argv: list[str] | None = None) -> int:
     if args.self_test:
         try:
             return self_test()
-        except Exception as exc:
+        except Exception as exc:  # health: allow BLE001 -- fail-open boundary
             print(f"self-test ERROR: {type(exc).__name__}: {exc}", file=sys.stderr)
             return 1
     try:
         run_check()
         return 0
-    except Exception as exc:
+    except Exception as exc:  # health: allow BLE001 -- fail-open boundary
         print(f"ERROR: {type(exc).__name__}: {exc}", file=sys.stderr)
         return 1
 

@@ -6,26 +6,45 @@ from pathlib import Path
 
 
 def _hermes_home() -> Path:
+    default = Path.home() / ".hermes"  # health: allow HX001 -- canonical ~/.hermes when HERMES_HOME unset
     env = os.environ.get("HERMES_HOME", "").strip()
-    p = Path(env).expanduser() if env else Path.home() / ".hermes"
+    if not env:
+        try:
+            return default.resolve(strict=False)
+        except OSError:
+            return default
+    p = Path(env).expanduser()
     try:
         p = p.resolve(strict=False)
     except OSError:
-        p = (Path.home() / ".hermes").resolve(strict=False)
-    if p.name != ".hermes" and p.parent.name == "profiles":
-        return p.parent.parent
-    cur = p
-    for _ in range(4):
-        if (cur / "hermes-scripts").is_dir():
-            return cur
-        if cur.parent == cur:
-            break
-        cur = cur.parent
+        try:
+            return default.resolve(strict=False)
+        except OSError:
+            return default
+    if p.name == ".hermes" or (p / "hermes-scripts").is_dir():
+        return p
+    if p.parent.name == "profiles":
+        cand = p.parent.parent
+        if cand.name == ".hermes" or (cand / "hermes-scripts").is_dir():
+            return cand
+    try:
+        return default.resolve(strict=False)
+    except OSError:
+        return default
+
+
+def _safe_profile(raw: str) -> str:
+    p = (raw or "").strip() or "fork"
+    if "/" in p or "\\" in p or p in {".", ".."} or ".." in p:
+        return "fork"
+    allowed = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-"
+    if any(ch not in allowed for ch in p):
+        return "fork"
     return p
 
 
-_hermes_base = _hermes_home()
-_hermes_profile = os.environ.get("HERMES_PROFILE", "") or "fork"
+_hermes_base = _hermes_home()  # health: allow HX005 -- two-tier launch-profile capture
+_hermes_profile = _safe_profile(os.environ.get("HERMES_PROFILE", "") or "fork")  # health: allow HX005 -- two-tier launch-profile capture
 _hermes_root = (
     (_hermes_base / "profiles" / _hermes_profile)
     if _hermes_profile and "profiles" not in str(_hermes_base)
@@ -37,7 +56,7 @@ _hermes_root = (
 import argparse
 import importlib.util
 import json
-import re
+import math
 import sys
 from typing import Any
 
@@ -101,9 +120,8 @@ def _load_yaml_mapping(path: Path) -> dict[str, Any] | None:
 
         data = yaml.safe_load(text)
         return data if isinstance(data, dict) else None
-    except Exception:
-        pass
-    return _manual_yaml_mapping(text)
+    except Exception:  # health: allow BLE001 -- fail-open boundary
+        return _manual_yaml_mapping(text)
 
 
 def _manual_yaml_mapping(text: str) -> dict[str, Any]:
@@ -233,7 +251,7 @@ def probe(query: str, turn_index: int = 0, prior_tier: str | None = None) -> dic
         decision = clf.classify(
             {"query": query, "turn_index": turn_index, "prior_tier": prior}
         )
-    except Exception:
+    except Exception:  # health: allow BLE001 -- fail-open boundary
         decision = {}
     if not isinstance(decision, dict):
         decision = {}
@@ -243,12 +261,12 @@ def probe(query: str, turn_index: int = 0, prior_tier: str | None = None) -> dic
         conf = float(decision.get("confidence") or 0.0)
     except (TypeError, ValueError, OverflowError):
         conf = 0.0
-    if conf != conf:  # NaN
+    if not math.isfinite(conf):
         conf = 0.0
     cfg = None
     try:
         cfg = _load_yaml_mapping(_config_path())
-    except Exception:
+    except Exception:  # health: allow BLE001 -- fail-open boundary
         cfg = None
     model, provider = _resolve_model(tier, cfg)
     if not model:
@@ -289,7 +307,7 @@ def self_test() -> int:
         try:
             result = probe(query, turn_index=0, prior_tier=None)
             got = str(result.get("tier") or "")
-        except Exception as exc:
+        except Exception as exc:  # health: allow BLE001 -- fail-open boundary
             print(f"FAIL {query!r}: {type(exc).__name__}: {exc}")
             failed += 1
             continue
@@ -310,7 +328,7 @@ def self_test() -> int:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Dry-run model-tier routing probe")
-    ap.add_argument("query", nargs="?", default="", help="Query string to classify")
+    ap.add_argument("query", nargs="?", default=None, help="Query string to classify")
     ap.add_argument("--turn-index", type=int, default=0)
     ap.add_argument("--prior-tier", default=None)
     ap.add_argument("--json", action="store_true")
@@ -318,14 +336,14 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     if args.self_test:
         return self_test()
-    if not str(args.query or "").strip() and args.query != "":
+    if args.query is None:
         ap.error("query is required unless --self-test")
     try:
         result = probe(args.query, turn_index=args.turn_index, prior_tier=args.prior_tier)
     except FileNotFoundError as exc:
         print(f"ERROR: classifier unavailable: {exc}", file=sys.stderr)
         return 1
-    except Exception as exc:
+    except Exception as exc:  # health: allow BLE001 -- fail-open boundary
         print(f"ERROR: {type(exc).__name__}: {exc}", file=sys.stderr)
         return 1
     if args.json:
