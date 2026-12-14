@@ -13,8 +13,20 @@ Never accept self-report without ONE of:
 - File existence check
 - SHA256 hash match
 - Python compile success
-- Command exit-code-0
+- Command exit code 0 **with the expected non-empty output**
 - Test output with PASS / 0 errors
+
+Exit code alone is not evidence. A wrong interpreter, an unactivated environment, or an in-line
+`bash -c 'source ...'` chain can exit 0 while producing nothing, and the check records a pass
+without having run. If a verification command prints no output, treat it as failed and re-run with
+an explicit interpreter (`<repo>/.venv/bin/python -c ...`) before recording anything.
+Build systems obey the same rule: a cached task reporting `UP-TO-DATE` / `NO-SOURCE`
+prints success while executing nothing. Force `--rerun-tasks` (or clean that task) and
+quote the executed-task count before recording a test pass.
+
+A revert is verified the same way: `git diff HEAD -- <file>` empty, `git status --short` clean for
+the scope, and the covering tests green. An empty diff with no test run is a claim, not a
+verification.
 
 ## Script
 ```bash

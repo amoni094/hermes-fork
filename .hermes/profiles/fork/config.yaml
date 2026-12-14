@@ -164,6 +164,10 @@ auxiliary:
     provider: mistral
     model: mistral-small-latest
     base_url: https://api.mistral.ai/v1
+  background_review:
+    provider: deepseek
+    model: deepseek-flash
+    max_input_tokens: 80000
 display:
   resume_display: compact
   resume_exchanges: 3
@@ -306,31 +310,39 @@ command_allowlist:
   - systemctl *
 plugins:
   enabled:
+    - tool-output-index
+    - billion-context
     - camofox
     - cobra-guard
+    - compaction-gate
+    - compliance-score-hook
     - context-pressure-guard
     - decision-audit
     - deductive-verifier
+    - delegation-audit-hook
+    - formal-verify-plugin
+    - hermes-mobile-app-connector
     - hindsight
     - jev-compaction
     - jev-turn-evaluator
-    - memory-ransac-gate
-    - orca-status
-    - post-tool-compliance
-    - skill-access-logger
-    - skill-routing-nudge
-    - tool-auth-gate
-    - tool-result-audit
-    - delegation-audit-hook
-    - formal-verify-plugin
-    - compliance-score-hook
-    - turn-behavior-logger
-    - skill-latency-logger
-    - billion-context
-    - compaction-gate
     - lambda-tuner
     - lifecycle-startup
     - memory-access-decay
+    - memory-ransac-gate
+    - orca-status
+    - overthink-gate
+    - post-tool-compliance
+    - prm-gate
+    - reasoning-budget-gate
+    - reasoning-spin-detector
+    - skill-access-logger
+    - skill-latency-logger
+    - skill-routing-nudge
+    - tool-auth-gate
+    - tool-loop-guard
+    - tool-result-audit
+    - turn-behavior-logger
+    - wrong-turn-gate
   entries:
     cobra-guard:
       settings:
@@ -366,11 +378,42 @@ plugins:
     lambda-tuner:
       settings:
         enabled: true
+    reasoning-budget-gate:
+      settings:
+        enabled: true
+        timeout_seconds: 2
+    wrong-turn-gate:
+      settings:
+        enabled: true
+        hint_max: 200
+    overthink-gate:
+      settings:
+        enabled: true
+    prm-gate:
+      settings:
+        enabled: true
+        write_cooldown_secs: 30
+    tool-loop-guard:
+      settings:
+        enabled: true
+        window: 20
+    reasoning-spin-detector:
+      settings:
+        enabled: true
     deductive-verifier:
       settings:
         block_on_critical: true
         warn_on_high: true
         max_eval_ms: 5
+    tool-output-index:
+      settings:
+        enabled: true
+        replace_trigger_bytes: 4096
+        snippet_max_bytes: 800
+        max_chunks_returned: 3
+        advisory_only: false
+        rrf_k: 60
+        skip_code_sessions: true
   disabled: []
 cron:
   allow_agent_scheduling: false
@@ -400,7 +443,7 @@ hooks:
   pre_compress:
     - command: /var/home/rainbow/.hermes/profiles/fork/hooks/pre-compact.sh
       timeout: 10
-_config_version: 56
+_config_version: 57
 adaptive_reasoning:
   adaptive_sc:
     cost_model: cached
@@ -847,3 +890,18 @@ gateway:
   restart_loop_guard:
     max_restarts: 5
     max_gap_seconds: 120
+smart_model_routing:
+  enabled: true
+  classifier: rules
+  per_turn: false
+  fast_model: deepseek/deepseek-flash
+  math_model: xai/grok-4.6
+  longctx_model: anthropic/claude-haiku-4-5
+  tooluse_model: anthropic/claude-sonnet-4-6
+  reason_model: deepseek/deepseek-v4-pro
+  elite_model: anthropic/claude-sonnet-5-5
+  reason_analytical_model: xai/grok-4.7
+  reason_deep_model: openai/gpt-5.6-sol
+  reason_elite_model: anthropic/claude-opus-5
+_default_plugins_installed:
+  - hermes-mobile-app-connector

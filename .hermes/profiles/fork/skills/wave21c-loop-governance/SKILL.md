@@ -37,6 +37,33 @@ HERMES_HOME=~/.hermes HERMES_PROFILE=fork python3 ~/.hermes/hermes-scripts/<scri
 | loop-cusum-changepoint.py | Page CUSUM on PID error |
 | impact-regularizer-gate.py | side-effect ratio > 0.5 |
 
+## Wrong-Turn Detection via Wald SPRT (loop-wald-sprt.py)
+
+A distinct application of the SPRT to per-session tool-call productivity (not model promotion):
+
+| Parameter | Value | Rationale |
+|---|---|---|
+| H0 (P0) | 0.10 | ≤10% redundant calls = productive |
+| H1 (P1) | 0.40 | ≥40% redundant calls = looping |
+| α (type-I) | 0.05 | false ABANDON rate |
+| β (type-II) | 0.10 | false EXPLOIT rate |
+| A (upper) | log(0.90/0.05) ≈ 2.890 | ABANDON threshold |
+| B (lower) | log(0.10/0.95) ≈ -2.251 | EXPLOIT (productive) threshold |
+| Observation window | last 50 rows of turn-behavior.jsonl | sliding window |
+| Output | cache/loop-wald-sprt-alarm.json | `decision`: ABANDON/EXPLOIT/CONTINUE |
+| Cron cadence | every 3 minutes | | 
+
+The Bernoulli observation is `redundant` (bool) from turn-behavior.jsonl. The `redundant` field
+is True when the exact `(tool_name, args_hash)` appears in the last 20 tool calls within the session.
+
+This is architecturally separate from `shadow-gate-sprt.py` (which runs SPRT on model-level
+performance metrics for skill PROMOTE decisions) and from `loop-wald-sprt.py` (which runs on
+the per-call productivity Bernoulli). They share the Wald SPRT framework but different signals,
+different P0/P1, and different consumers.
+
+The ABANDON decision from loop-wald-sprt feeds the `wrong-turn-gate` pre_llm_call plugin,
+which injects a [LOOP-DETECTED] hint at higher priority than the heuristic wrong-turn-advisor.
+
 ## SPRT / falsifiability alarm diagnostics
 
 | Alarm | Legitimate vs spurious | Fix |

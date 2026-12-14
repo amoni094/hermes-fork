@@ -148,15 +148,25 @@ def promote(cache: Path) -> dict:
             n_conf = 0
         if n_conf > 0:
             # EXP3 weights are uniform until enough reward trials accumulate.
-            # T=0 (or T<50) disagreements with BM25 are not a meaningful signal.
+            # T<50 disagreements with BM25 are noise. With large n (hundreds of
+            # arms), T can exceed 50 while max weight is still O(1/n) — that is
+            # the same near-uniform regime, so also suppress.
             exp3_T = 0
+            n_arms = 0
+            max_w = 0.0
             try:
                 st = json.loads((cache / 'routing-exp3-state.json').read_text(encoding='utf-8'))
                 if isinstance(st, dict):
                     exp3_T = int(st.get('T') or 0)
+                    weights = st.get('weights') or {}
+                    n_arms = int(st.get('n') or (len(weights) if isinstance(weights, dict) else 0) or 0)
+                    if isinstance(weights, dict) and weights:
+                        max_w = max(float(v) for v in weights.values())
             except (OSError, FileNotFoundError, json.JSONDecodeError, TypeError, ValueError):
                 exp3_T = 0
-            suppress = exp3_T < 50
+            uniform = 1.0 / max(n_arms, 1)
+            near_uniform = bool(n_arms > 0 and max_w > 0.0 and max_w < 8.0 * uniform)
+            suppress = exp3_T < 50 or near_uniform
             payload = {
                 'source': 'routing-conflicts',
                 'alarm': not suppress,
@@ -164,14 +174,22 @@ def promote(cache: Path) -> dict:
                 'reason': 'exp3_bm25_disagreement',
                 'n_conflicts': n_conf,
                 'exp3_T': exp3_T,
+                'n_arms': n_arms,
+                'max_w': max_w,
                 'ts': time.time(),
                 'bridged_from': 'routing-conflicts.jsonl',
             }
             if suppress:
-                payload['suppressed_reason'] = (
-                    f'exp3_T={exp3_T}<50; EXP3 has too few reward trials, '
-                    'weights still near-uniform, BM25 disagreement is not a signal'
-                )
+                if exp3_T < 50:
+                    payload['suppressed_reason'] = (
+                        f'exp3_T={exp3_T}<50; EXP3 weights near-uniform, disagreement is noise'
+                    )
+                else:
+                    payload['suppressed_reason'] = (
+                        f'exp3_T={exp3_T} n={n_arms} max_w={max_w:.6f}<'
+                        f'{8.0 * uniform:.6f}=8/n; EXP3 weights near-uniform, '
+                        'disagreement is noise'
+                    )
             _atomic_write_json(cache / 'routing-conflicts-alarm.json', payload)
             if not suppress:
                 promoted.append('routing-conflicts')
@@ -230,6 +248,18 @@ def self_test() -> dict:
             assert conf2['alarm'] is True, conf2
             assert 'suppressed_reason' not in conf2
             assert 'routing-conflicts' in r2.get('promoted', [])
+            # T>=50 but weights still O(1/n): still noise
+            n_big = 326
+            w_uniform = {f'a{i}': 1.0 / n_big for i in range(n_big)}
+            w_uniform['a0'] = 3.0 / n_big
+            (d / 'routing-exp3-state.json').write_text(json.dumps({
+                'T': 89, 'n': n_big, 'weights': w_uniform,
+            }))
+            r3 = run(cache=d)
+            conf3 = json.loads((d / 'routing-conflicts-alarm.json').read_text())
+            assert conf3['alarm'] is False, conf3
+            assert 'suppressed_reason' in conf3, conf3
+            assert 'routing-conflicts' not in r3.get('promoted', [])
     except Exception as e:
         failures.append(f'bridge: {e}')
     try:

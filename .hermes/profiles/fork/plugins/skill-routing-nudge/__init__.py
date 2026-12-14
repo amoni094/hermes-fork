@@ -120,7 +120,7 @@ def _load_index_with_tfidf() -> tuple[list[dict], dict] | None:
             vec = {t: v / norm for t, v in vec.items()}
             synthetic_skills.append({'name': ns, 'description': ns, 'tfidf': vec})
         return (synthetic_skills, idf_map)
-    except Exception:
+    except Exception:  # health: allow BLE001 -- deliberate fail-open boundary; None signals caller to skip routing
         return None
 
 

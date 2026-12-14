@@ -63,15 +63,52 @@ TMP_OR_WS_RE = re.compile(r"(/tmp|workspace|workdir|cwd)", re.I)
 
 
 def load_yaml(path: Path) -> dict:
-    try:
-        import yaml  # type: ignore
-    except ImportError:
-        print("PyYAML required: python3 -m pip install pyyaml", file=sys.stderr)
-        sys.exit(2)
     if not path.exists():
         return {}
-    data = yaml.safe_load(path.read_text()) or {}
-    return data if isinstance(data, dict) else {}
+    text = path.read_text(errors="replace")
+    try:
+        import yaml  # type: ignore
+        data = yaml.safe_load(text) or {}
+        return data if isinstance(data, dict) else {}
+    except ImportError:
+        pass
+    # Stdlib fallback: use json for .json configs, otherwise best-effort YAML→dict
+    # for the simple key: value / nested-block structure used in hermes config.yaml.
+    # This covers the common case of mcp_servers/mcpServers blocks.
+    try:
+        import json as _json
+        data = _json.loads(text)
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        pass
+    # Minimal YAML line parser — handles top-level keys and one level of nesting.
+    result: dict = {}
+    current_key: str | None = None
+    current_obj: dict = {}
+    indent0 = 0
+    for line in text.splitlines():
+        stripped = line.lstrip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        indent = len(line) - len(stripped)
+        if ":" in stripped:
+            k, _, v = stripped.partition(":")
+            k = k.strip()
+            v = v.strip().strip('"\'')
+            if indent == indent0:
+                if current_key is not None and current_obj:
+                    result[current_key] = current_obj
+                    current_obj = {}
+                if v:
+                    result[k] = v
+                    current_key = None
+                else:
+                    current_key = k
+            elif current_key is not None:
+                current_obj[k] = v or True
+    if current_key is not None and current_obj:
+        result[current_key] = current_obj
+    return result
 
 
 def mcp_servers_from_config(cfg: dict) -> dict[str, dict]:

@@ -305,9 +305,12 @@ Live plugins under ~/.hermes/profiles/fork/plugins/, enabled in config.yaml plug
   decision-audit         - post_tool_call resolvability logger; every 10 calls writes decision-audit-log.jsonl + delegation_audit (fail-open)
   skill-access-logger    - post_tool_call shadow hook; logs skill_view to cache/skill-access.log and cache/calibration-log.jsonl (scope=skill_name) for skill-graph-builder co-access edges (fail-open)
   skill-routing-nudge    - pre_llm_call nudge; companion skill-router-index.py at profiles/fork/scripts/; _router_script_path() peels HERMES_HOME==profile_dir correctly (ADV-022 fix)
+  reasoning-budget-gate  - pre_llm_call: classify via hermes-scripts/reasoning-complexity-classifier.py (2s timeout); injects <=50-char L2/L3 budget hint; L0/L1 inject nothing; fail-open; ISS_GAIN=0.3; logs cache/reasoning-budget-gate.jsonl (dark output)
   compliance-score-hook  - post_tool_call SAFE-AI triple (accuracy/explainability/robustness) -> compliance-scores.jsonl (fail-open)
   turn-behavior-logger   - post_tool_call per-turn entropy/success/tokens -> anytime_eval_log + turn-behavior.jsonl (fail-open)
   skill-latency-logger   - pre_tool_call + post_tool_call elapsed_ms -> skill-latency.jsonl and tool_review_log (fail-open)
+  tool-loop-guard        - pre_tool_call soft duplicate/circular call detector (window=20); never skip=True; WARN jsonl on 2nd same (tool,args_hash), ALARM on 3rd+; thrash if same tool 5+ in window; in-memory state, amortized cache/tool-loop-guard-state.json every 10 calls; cache/tool-loop-guard.jsonl; ISS_GAIN=0.2; fail-open; present under plugins/ but not added to plugins.enabled in this wave
+  reasoning-spin-detector - post_tool_call sequence cycle detector (last 30 tool names); period-2 (last 6) / period-3 (last 9) + n-gram K=6..12 P=2|3 + Erdos-Szekeres run; writes cache/spinning-detector.jsonl + cache/spinning-alarm.json; ISS_GAIN=0.2; fail-open; present under plugins/ but not added to plugins.enabled in this wave
 
 ---
 

@@ -37,7 +37,7 @@ VAULT_HANDLE = "vault_8f686f61c712"  # router credential (origin https://192.168
 USER_ID = "hermes"
 SESSION_KEY = "router-login"
 CHUNK_INDEX_RE = re.compile(r"index-[A-Za-z0-9]+\.js")
-CHUNK_STORE_RE = re.compile(r"update-store-[A-Za-z0-9]+\.js")
+CHUNK_STORE_RE = re.compile(r"update-store-[A-Za-z0-9_\-]+\.js")
 CONTEXT_OPTIONS_NEEDLE = "const contextOptions = {"
 CONTEXT_OPTIONS_PATCH = "const contextOptions = {\n        ignoreHTTPSErrors: true,"
 POLL_INTERVAL_S = 0.5

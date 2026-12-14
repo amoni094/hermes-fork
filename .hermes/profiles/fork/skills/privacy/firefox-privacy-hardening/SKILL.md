@@ -112,6 +112,20 @@ Settings (Expert Mode on):
 - History: OFF
 - RNG: non-persistent (changes per Firefox restart)
 
+## TLS layer (separate from fingerprinting)
+
+Transport crypto is its own axis — do not fold it into the RFP/ETP work. Three
+prefs, and PQC hybrid key exchange (X25519MLKEM768) is the goal:
+
+    user_pref("security.tls.enable_kyber", true);
+    user_pref("security.tls.version.min", 3);   // 1.3 only — hybrid KEM is 1.3-only
+    user_pref("security.tls.version.max", 4);
+
+Full procedure, Thunderbird prefs and negotiation proof:
+skill `post-quantum-transport-hardening`. Note that the same
+`security.tls.version.min=3` on Thunderbird can break TLS 1.2-only IMAP/SMTP
+hosts — re-test accounts after applying.
+
 ## Pitfalls
 
 - TouchEvents FPP target locks maxTouchPoints to 5 even if dom.maxtouchpoints=0 is set — remove it

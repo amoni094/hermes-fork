@@ -6,7 +6,7 @@ tags: [security, hardening, audit, adversarial]
 
 # Recursive Adversarial Hardening Loop
 
-Use when the user asks for a recursive adversarial pass until all high/medium issues are fixed, or when doing security hardening on a system that needs cold verification.
+Use when asked for a recursive adversarial pass until high/medium issues are fixed, or for hardening that needs cold verification.
 
 ## Procedure
 
@@ -24,7 +24,7 @@ Verify backup size > 0 before proceeding. This is required even when changes see
 
 Spawn a subagent with audit-only instructions. Explicit: do NOT fix anything, audit only. Ask for structured output: `{id, area, severity (critical/high/medium/low/info), title, detail, fix_hint}`. Only return findings >= medium. The cold subagent has no bias from the parent's prior changes.
 
-**Dispatch all cold agents in one `delegate_task` call, then immediately steer each one in the same turn** — do not end the turn between dispatch and steer. Children self-report saturation prematurely without a steer — one pass and done is the failure mode. Steer text should: state the minimum pass count explicitly ("minimum 3 complete passes"), define saturation precisely ("a full read of all target files finds zero new items"), require each pass to be labelled explicitly ("PASS 1 COMPLETE... PASS 2 COMPLETE..."), and require the adversarial sub-pass to be cold-start ("assume you are an attacker trying to break each hard-core invariant"). The steer call must be batched in the same assistant turn as the delegate_task call — issuing steer in a later turn loses the race if the child completes first.
+**Bake the pass count and labelling into the dispatch prompt — not steering**, a race you lose when the child finishes first. Specify: "do exactly N passes, label each `PASS 1 COMPLETE`…, saturation = a full read finds zero new items." A user-stated cap ("no more than N passes") is the hard ceiling: stop at N with findings outstanding and report residuals; never start pass N+1. One attack surface per pass — crypto, network/bearers, mobile OS, desktop/JVM, chaining — so each pass keeps a distinct angle; the final pass re-reads all findings as an attacker and reports only chains, where real severity lives. Dispatch a docs-consistency child alongside: diff README claims against code, commit docs separately. The steer call must be batched in the same assistant turn as the delegate_task call — issuing steer in a later turn loses the race if the child completes first.
 
 Audit checklist for a Linux server/Pi (adapt per system):
 - SSH: PasswordAuthentication, PermitRootLogin, MaxAuthTries, AllowAgentForwarding, MACs (no sha1/umac-64), AllowTcpForwarding

@@ -62,6 +62,7 @@ def decide(cusum_alarm: bool, passivity_alarm: bool, circle_alarm: bool,
         'recommendation': 'freeze_gains' if freeze else 'gains_live',
         'alarm': freeze,
         'suppress_reason': suppress,
+        'suppressed_reason': suppress,
         'n_seen': n_seen,
         'n_new': n_new,
         'theorem': 'Liberzon optimal control: freeze integrator after detected plant change',
@@ -82,6 +83,7 @@ def _alarm(name: str) -> bool:
 
 def run() -> dict:
     report = _load('loop-cusum-changepoint.json')
+    prev = _load(OUT.name)
     n_seen = int(report.get('n') or 0)
     n_new_raw = report.get('n_new')
     n_new = int(n_new_raw) if n_new_raw is not None else None
@@ -92,6 +94,18 @@ def run() -> dict:
         n_seen=n_seen,
         n_new=n_new,
     )
+    if n_new is not None and int(n_new) <= 0:
+        idle = int(prev.get('idle_runs') or 0) + 1
+        out['idle_runs'] = idle
+        out['suppressed_reason'] = 'no_new_data_since_last_run'
+        out['suppress_reason'] = out['suppressed_reason']
+        if idle >= 3:
+            out['warning'] = 'data_stale'
+            out['suppressed_reason'] = 'data_stale'
+            out['suppress_reason'] = 'data_stale'
+        out['alarm'] = False
+    else:
+        out['idle_runs'] = 0
     out['ts'] = datetime.now(UTC).isoformat()
     try:
         _atomic_write(OUT, out)
@@ -118,6 +132,8 @@ def self_test() -> int:
     r5 = decide(True, False, False, n_seen=100, n_new=0)
     if r5['alarm'] or r5['freeze_ki'] or r5['suppress_reason'] != 'no_new_samples':
         failures.append('no new samples must skip CUSUM freeze')
+    if r5.get('suppressed_reason') != 'no_new_samples':
+        failures.append('suppressed_reason alias must match suppress_reason')
     r6 = decide(True, False, False, n_seen=100, n_new=3)
     if not r6['freeze_ki'] or not r6['freeze_kp'] or r6['suppress_reason'] is not None:
         failures.append('live CUSUM with new samples must freeze')

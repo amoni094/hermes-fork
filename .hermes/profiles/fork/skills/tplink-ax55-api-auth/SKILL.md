@@ -1,9 +1,12 @@
 ---
 name: tplink-ax55-api-auth
-description: "Use when authenticating to TP-Link AX55 router API. Router authentication, network device API, admin session management."
+description: "Use when driving the TP-Link AX55 router API or firmware."
 ---
 
 # TP-Link AX55 API Authentication
+
+Covers login, arbitrary admin API calls, settings backup, and firmware/cloud updates on
+the Archer AX55 (hardware v1 at 192.168.0.1).
 
 ## Problem
 The AX55 web UI uses RSA+AES encrypted login — plaintext POST/GET won't work. The browser vault_fill also fails with hash URLs on camofox tabs.
@@ -145,9 +148,62 @@ batch_js = f'''(async () => {{
 - `/admin/status?form=wan` — "no such callback"
 - Direct curl to /admin/* always returns timeout even with Cookie header
 
+## Automated update workflow (use this first)
+
+`~/.hermes/profiles/fork/scripts/router-firmware-update.py` runs the whole
+update end to end and is the preferred entry point — do not hand-roll the
+sequence. It starts camofox, unblocks TP-Link in Technitium, backs up the
+config, flashes if a newer build exists, re-blocks TP-Link, then validates and
+self-heals the DNS wiring. `--dry-run` does everything except flash and write
+settings; `--json` emits `{updated, from, to, problems, healed, ok, log}`.
+Exit 0 = healthy, 1 = needs attention. Cron `0933a4697ce0` runs it weekly.
+
+Ordering rule the script encodes: **re-block TP-Link BEFORE running validation**,
+because validation asserts the blocked steady state. Validating while the
+temporary unblock is still active reports a false "TP-Link still resolving"
+failure. Keep a re-block in a `finally` as the exception-path safety net: if the flash
+throws midway, an un-reversed unblock silently leaves the router able to phone home to
+TP-Link indefinitely. `allowed/delete` is idempotent, so running it twice is harmless.
+
+**A green `--dry-run` does not validate the whole workflow — say so.** The dry run covers
+login, both backups, version compare, the `finally` re-block, and DNS validation. It cannot
+reach the flash branch (`cloud_upgrade` -> reboot -> re-login -> version confirm), which only
+executes when a strictly newer build exists, nor the self-heal branch, which only executes when
+the DNS wiring is actually broken. On a router already on the latest build with correct DNS,
+both are dead code. Report them as untested rather than calling the automation end-to-end
+verified; the cron run that first finds an update is the real test of the flash path. Do not
+break working DNS to force the self-heal branch — the untested branch is the cheaper problem.
+
+## Firmware upgrade, config backup, cloud-update endpoints
+
+See `references/firmware-upgrade.md` for the full endpoint map, the binary config-backup
+multipart recipe, and the upgrade sequence.
+
+Always-on rules for this class of task:
+
+- Read `firmware_version` AND `hardware_version` first — hardware revisions (e.g. v1 vs v4)
+  sit on separate firmware tracks, so an unqualified "latest version" lookup returns the
+  wrong track's build.
+- `/admin/cloud_account?form=cloud_upgrade` with `operation=read` returns the release notes plus
+  the irreversibility/compatibility notice. Read it and surface it before flashing: AX55
+  1.5.x has no downgrade path. Capture a config backup first.
+- `detect_upgrade_status` returning `percent:100` does NOT mean the firmware was written.
+  Success means `firmware_version` changed and the router rebooted; percent-100 with an
+  unchanged version and no reboot is a staged image only. Never report an upgrade done off
+  the percent field.
+- Probe liveness through the API, not ICMP — the AX55 can drop 100% of pings while serving
+  HTTPS normally, so ping is useless for "did it reboot/upgrade" questions.
+- Re-discover chunk hashes after any flash (`index-*.js`, `update-store-*.js` rotate per
+  build); never carry a hardcoded hashed filename across firmware versions.
+
 ## Important Pitfalls
 
 - **`_discover_chunks` fix**: `update-store-*.js` is a dynamic import — it never appears in `document.querySelectorAll('script[src]')`. The function now fetches the index chunk source via `fetch()` and extracts the store chunk name with `CHUNK_STORE_RE.search()`. The old DOM-polling approach always timed out.
+- **Chunk regex must allow hyphens/underscores**: After firmware 1.5.14 the chunk name became `update-store-6UAD_S-m.js` — the regex `[A-Za-z0-9]+` missed it. Fixed to `[A-Za-z0-9_\-]+` in `router-login.py` line 40.
+- **Retry `router-login.py` once before giving up**: camofox intermittently returns `HTTP 500: page.evaluate: undefined` on a first login against a freshly started browser; the immediate retry succeeds. A single-shot call turns a transient blip into a failed run.
+- **`save_upgrade` is for local file upload only** — it is not the commit step for a cloud update. The cloud path is `/admin/cloud_account?form=cloud_upgrade` with `operation=upgrade`, which downloads *and* flashes on its own. There is no separate commit call to chase.
+- **Technitium allow-list API**: add = `allowed/add`, delete = `allowed/delete` (NOT `allowed/remove` — that's a 404 in v15.6). The 404 returns an empty body with curl rc=0, so a wrong endpoint looks like success; verify removals by re-reading `allowed/list` rather than trusting the response.
+- **Technitium custom blocks target subdomains, not apexes**: `microsoft.com`/`apple.com` resolving is expected — the block list holds entries like `telemetry.microsoft.com`. Do not treat an apex resolving as a broken blocklist.
 - **API requires browser-origin fetch**: Direct curl calls to `/cgi-bin/luci/;stok=.../admin/*` return `{"errorcode":"timeout"}` even with the correct cookie. Calls must be made via `fetch()` inside the camofox tab (same origin). Use the batch JS pattern in ## Calling the API after login.
 - **sysauth cookie**: After login, the router sets `sysauth` and `sysauth_http` cookies. These are required for all /admin/* API calls and are automatically included when using fetch() inside the tab.
 - **Access control blacklist blocks ALL traffic** (LAN + internet), not just internet. Not suitable for printer isolation if LAN printing is needed.
@@ -155,6 +211,10 @@ batch_js = f'''(async () => {{
 - Vault password must be injected via JSON in POST body (not subprocess argv).
 - The camofox tab must load `index-CsRkz4iz.js` before importing `update-store-BP3PGMSQ.js` or the Pinia store won't initialize.
 - Module imports take ~3-5 seconds to complete.
+- camofox `evaluate` cannot return a TypedArray/Blob across the Xray boundary ("Accessing
+  TypedArray data over Xrays is slow, and forbidden"). For binary downloads, convert inside
+  the page — `FileReader` -> `readAsDataURL` -> return the base64 string — then decode in
+  Python. Do not attempt array iteration on the buffer.
 
 ## Access Control Format
 
