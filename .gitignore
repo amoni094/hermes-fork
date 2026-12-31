@@ -346,3 +346,5 @@ fork-profile/state.db
 /pm/.lock.json.lock
 
 apps/desktop/.dist-build*
+dist/
+*.egg-info/
