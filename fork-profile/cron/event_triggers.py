@@ -21,20 +21,38 @@ import tempfile
 from datetime import datetime, timezone, UTC
 from pathlib import Path
 
-_hermes_base = Path(os.environ.get("HERMES_HOME", str(Path.home() / ".hermes")))
-_hermes_profile = os.environ.get("HERMES_PROFILE", "")
-_hermes_root = (
-    (_hermes_base / "profiles" / _hermes_profile)
-    if _hermes_profile and "profiles" not in str(_hermes_base)
-    else _hermes_base
-)
+def _get_hermes_root() -> Path:  # health: allow HX001 -- script lives outside the profile by design
+    base = Path(os.environ.get("HERMES_HOME", str(Path.home() / ".hermes")))
+    profile = os.environ.get("HERMES_PROFILE", "")
+    return (
+        (base / "profiles" / profile)
+        if profile and "profiles" not in str(base)
+        else base
+    )
 
-JOBS_JSON = _hermes_root / "cron" / "jobs.json"
-CACHE_DIR = _hermes_root / "cache"
-STATE_PATH = CACHE_DIR / "event-trigger-state.json"
-RULES_PATH = CACHE_DIR / "event-trigger-rules.json"
-LIFECYCLE_DB = _hermes_root / "memory-facts" / "lifecycle.db"
-SHARED_EXEC_DB = Path.home() / ".hermes" / "cron" / "executions.db"
+
+def _jobs_json() -> Path:
+    return _get_hermes_root() / "cron" / "jobs.json"
+
+
+def _cache_dir() -> Path:
+    return _get_hermes_root() / "cache"
+
+
+def _state_path() -> Path:
+    return _cache_dir() / "event-trigger-state.json"
+
+
+def _rules_path() -> Path:
+    return _cache_dir() / "event-trigger-rules.json"
+
+
+def _lifecycle_db() -> Path:
+    return _get_hermes_root() / "memory-facts" / "lifecycle.db"
+
+
+def _shared_exec_db() -> Path:  # health: allow HX001 -- intentionally targets the default profile's cron dir
+    return Path.home() / ".hermes" / "cron" / "executions.db"
 
 
 def _now_utc() -> datetime:
@@ -57,7 +75,7 @@ def default_triggers() -> list[dict]:
         {
             "name": "jobs-json-present",
             "condition_type": "file_exists",
-            "condition_path": str(JOBS_JSON),
+            "condition_path": str(_jobs_json()),
             "threshold": 1,
             "job_name_to_fire": "event-triggers",
             "cooldown_minutes": 60,
@@ -65,7 +83,7 @@ def default_triggers() -> list[dict]:
         {
             "name": "lifecycle-facts-ready",
             "condition_type": "db_count",
-            "condition_path": str(LIFECYCLE_DB),
+            "condition_path": str(_lifecycle_db()),
             "table": "fact_lifecycle",
             "threshold": 1,
             "job_name_to_fire": "associative-memory-index-rebuild",
@@ -74,7 +92,7 @@ def default_triggers() -> list[dict]:
         {
             "name": "jobs-json-fresh",
             "condition_type": "file_fresh",
-            "condition_path": str(JOBS_JSON),
+            "condition_path": str(_jobs_json()),
             "threshold": 15,
             "job_name_to_fire": "event-triggers",
             "cooldown_minutes": 15,
@@ -83,9 +101,10 @@ def default_triggers() -> list[dict]:
 
 
 def load_triggers() -> list[dict]:
-    if RULES_PATH.exists():
+    rp = _rules_path()
+    if rp.exists():
         try:
-            raw = json.loads(RULES_PATH.read_text(encoding="utf-8"))
+            raw = json.loads(rp.read_text(encoding="utf-8"))
             if isinstance(raw, dict):
                 raw = raw.get("triggers") or raw.get("rules") or []
             if isinstance(raw, list) and raw:
@@ -96,7 +115,7 @@ def load_triggers() -> list[dict]:
 
 
 def load_state(path: Path | None = None) -> dict:
-    p = path or STATE_PATH
+    p = path or _state_path()
     if not p.exists():
         return {"last_fired": {}, "triggers_checked": 0, "triggers_fired": []}
     try:
@@ -247,7 +266,7 @@ def check_triggers(
         "last_fired": last_fired,
         "should_run": [f["job_name_to_fire"] for f in fired if f.get("job_name_to_fire")],
     }
-    dest = state_path or STATE_PATH
+    dest = state_path or _state_path()
     _atomic_write_json(dest, out)
     return out
 

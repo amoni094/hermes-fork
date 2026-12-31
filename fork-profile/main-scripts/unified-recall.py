@@ -867,8 +867,9 @@ def _lc_has_col(col: str) -> bool:
         result = col in _cols
         _LC_COL_CACHE[col] = result
         return result
-    except Exception:
+    except Exception as _e:  # health: allow BLE001 -- column probe, fail-safe default
         _LC_COL_CACHE[col] = False
+        import logging as _log; _log.getLogger(__name__).debug("_lc_has_col: %s", _e)
         return False
 
 
@@ -895,7 +896,8 @@ def _load_inhibition_weights() -> dict:
             return {r['memory_id']: max(0.0, min(1.0, float(r['inhibition_weight'] or 0.0))) for r in _rows}
         finally:
             _conn.close()
-    except Exception:
+    except Exception as _e:  # health: allow BLE001 -- optional weights, fail-open
+        import logging as _log; _log.getLogger(__name__).debug("_load_inhibition_weights: %s", _e)
         return {}
 
 
@@ -948,7 +950,8 @@ def apply_experience_rerank(fused: list[dict], query: str) -> list[dict]:
                 continue
             try:
                 row = json.loads(s)
-            except Exception:
+            except Exception as _e:  # health: allow BLE001 -- skip malformed JSONL lines
+                import logging as _log; _log.getLogger(__name__).debug("json parse skip: %s", _e)
                 continue
             if not isinstance(row, dict) or row.get("cluster") != cluster:
                 continue
@@ -956,7 +959,8 @@ def apply_experience_rerank(fused: list[dict], query: str) -> list[dict]:
             cid = str(row.get("candidate_id") or "")
             if cid:
                 deltas[cid] = deltas.get(cid, 0.0) + float(row.get("delta") or 0.0)
-    except Exception:
+    except Exception as _e:  # health: allow BLE001 -- optional rerank, fail-open
+        import logging as _log; _log.getLogger(__name__).debug("apply_experience_rerank: %s", _e)
         return fused
     if n_cluster <= 0 or not deltas:
         return fused
@@ -1081,8 +1085,8 @@ def recall(
             _wz_mod = _sys_wz.modules[_wz_key]
         if hasattr(_wz_mod, 'filter_redundant'):
             fused, _wz_stats = _wz_mod.filter_redundant(fused, query, threshold=0.80, max_suppress=min(3, len(fused)//4 + 1))
-    except Exception:
-        pass  # Wyner-Ziv filter is best-effort; never block recall
+    except Exception as _e:  # health: allow BLE001 -- Wyner-Ziv filter is best-effort; never block recall
+        import logging as _log; _log.getLogger(__name__).debug("wz-filter skip: %s", _e)
 
     # Slepian-Wolf cross-subsystem deduplication (context-dedup-filter.py):
     # Remove cross-source near-duplicate blocks before injection.
@@ -1104,8 +1108,8 @@ def recall(
             _cd_filt = _cd_mod.ContextDedupFilter(jaccard_threshold=0.6, containment_threshold=0.75)
             _cd_kept, _cd_stats = _cd_filt.filter(_cd_blocks)
             fused = [b['_orig'] for b in _cd_kept]
-    except Exception:
-        pass  # dedup filter is best-effort; never block recall
+    except Exception as _e:  # health: allow BLE001 -- dedup filter is best-effort; never block recall
+        import logging as _log; _log.getLogger(__name__).debug("cd-filter skip: %s", _e)
 
     # F-57 invalidation guard: remove any item whose memory_status == 'invalidated'.
     # Fail-open: wrapped in try/except so recall is never blocked by this filter.
@@ -1145,8 +1149,8 @@ def recall(
                 "sources": ["lattice"],
                 "path": [],
             })
-    except Exception:
-        pass  # lattice expansion is best-effort; never block recall
+    except Exception as _e:  # health: allow BLE001 -- lattice expansion is best-effort; never block recall
+        import logging as _log; _log.getLogger(__name__).debug("lattice-expand skip: %s", _e)
 
     # SEU filter: only inject memories where relevance > interference (arXiv:2608.01149)
     if seu:
@@ -1251,14 +1255,14 @@ def record_query_access(fused: list[dict]) -> None:
                         gap = (datetime.now(UTC) - t0).total_seconds() / 86400.0
                         item["gen_gap_days"] = round(gap, 2)
                         item["vc"] = item.get("vc") or row[1]
-                except Exception:
-                    pass
+                except Exception as _e:  # health: allow BLE001 -- gen_gap enrichment is best-effort; row may lack vc column
+                    import logging as _log; _log.getLogger(__name__).debug("gen_gap skip: %s", _e)
             conn.commit()
-        except Exception:
+        except Exception:  # health: allow BLE001 -- rollback guard; re-raises after cleanup
             try:
                 conn.rollback()
-            except Exception:
-                pass
+            except Exception as _rb_e:  # health: allow BLE001 -- rollback itself may fail on a closed connection
+                import logging as _log; _log.getLogger(__name__).debug("rollback skip: %s", _rb_e)
             raise
         finally:
             conn.close()
@@ -1501,6 +1505,26 @@ def property_mcdiarmid(n: int = 12, trials: int = 40, seed: int = 0) -> dict:
     return {"ok": True, "worst": worst, "bound": bound, "n": n, "trials": trials}
 
 
+def _render_output(output: list[dict], args: "argparse.Namespace", tier: str, label: str) -> None:
+    """Render output items to stdout (JSON or human-readable)."""
+    if args.as_json:
+        print(json.dumps(output, indent=2))
+    else:
+        print(f"[unified-recall] {len(output)} results [{label}] for: {args.query!r}\n")
+        for i, r in enumerate(output, 1):
+            srcs = "+".join(r.get("sources", []))
+            score = r.get("rrf_score", 0)
+            text = r.get("text", "")
+            print(f"  {i:2d}. [{score:.3f}] ({srcs})")
+            print(f"      {text}")
+            if getattr(args, "show_path", False):
+                path_str = ", ".join(
+                    f"{p['source']}@{p['rank']}(rrf={p['rrf']})" for p in r.get("path", [])
+                )
+                print(f"      PATH: {path_str}")
+            print()
+
+
 def main():
     if "--self-test" in sys.argv:
         r = property_mcdiarmid()
@@ -1578,17 +1602,7 @@ Examples:
             output.append(out_item)
         for item in output:
             item.pop("_full_text", None)
-        if args.as_json:
-            print(json.dumps(output, indent=2))
-        else:
-            print(f"[unified-recall] {len(output)} results [{tier.upper()}] (cache hit) for: {args.query!r}\n")
-            for i, r in enumerate(output, 1):
-                srcs = "+".join(r.get("sources", []))
-                score = r.get("rrf_score", 0)
-                text = r.get("text", "")
-                print(f"  {i:2d}. [{score:.3f}] ({srcs})")
-                print(f"      {text}")
-                print()
+        _render_output(output, args, tier, tier.upper() + " (cache hit)")
         sys.exit(0)
 
     h_results, h_err = ([], False) if args.graphiti_only else hindsight_search(args.query, limit=top * 2)
@@ -1634,23 +1648,8 @@ Examples:
     for item in output:
         item.pop("_full_text", None)
 
-    if args.as_json:
-        print(json.dumps(output, indent=2))
-    else:
-        label = "PROMOTE→L2" if promote_indices else tier.upper()
-        print(f"[unified-recall] {len(output)} results [{label}] for: {args.query!r}\n")
-        for i, r in enumerate(output, 1):
-            srcs = "+".join(r["sources"])
-            score = r["rrf_score"]
-            text = r["text"]
-            print(f"  {i:2d}. [{score:.3f}] ({srcs})")
-            print(f"      {text}")
-            if args.show_path:
-                path_str = ", ".join(
-                    f"{p['source']}@{p['rank']}(rrf={p['rrf']})" for p in r.get("path", [])
-                )
-                print(f"      PATH: {path_str}")
-            print()
+    label = "PROMOTE→L2" if promote_indices else tier.upper()
+    _render_output(output, args, tier, label)
 
 
 if __name__ == "__main__":

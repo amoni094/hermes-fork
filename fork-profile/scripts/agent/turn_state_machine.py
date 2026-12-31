@@ -28,19 +28,20 @@ from pathlib import Path
 from typing import Any
 
 # Profile-awareness boilerplate (hermes-fork-script-development)
-_hermes_base = Path(os.environ.get("HERMES_HOME", str(Path.home() / ".hermes")))
-_hermes_profile = os.environ.get("HERMES_PROFILE", "")
-_hermes_root = (
-    (_hermes_base / "profiles" / _hermes_profile)
-    if _hermes_profile and "profiles" not in str(_hermes_base)
-    else _hermes_base
-)
+def _get_hermes_root() -> Path:  # health: allow HX001 -- script lives outside the profile by design
+    base = Path(os.environ.get("HERMES_HOME", str(Path.home() / ".hermes")))  # health: allow HX001 -- must resolve at call time
+    profile = os.environ.get("HERMES_PROFILE", "")
+    return (
+        (base / "profiles" / profile)
+        if profile and "profiles" not in str(base)
+        else base
+    )
+
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 logger = logging.getLogger("turn-state-machine")
 
 REGISTRY_ENV = "HERMES_TURN_STATE_REGISTRY"
-DEFAULT_REGISTRY = _hermes_root / "cache" / "turn-state-registry.json"
 
 AND_REGIONS: dict[str, tuple[str, ...]] = {
     "RETRIEVAL": ("MEMORY_RECALL", "SKILL_LOAD"),
@@ -156,7 +157,7 @@ def registry_path() -> Path:
     override = os.environ.get(REGISTRY_ENV, "").strip()
     if override:
         return Path(override)
-    base = Path(os.environ.get("HERMES_HOME", str(Path.home() / ".hermes")))
+    base = Path(os.environ.get("HERMES_HOME", str(Path.home() / ".hermes")))  # health: allow HX001 -- registry path resolved at call time
     profile = os.environ.get("HERMES_PROFILE", "")
     root = (
         (base / "profiles" / profile)
@@ -589,7 +590,7 @@ def self_test() -> int:
     scratch = Path(
         os.environ.get(
             "TMPDIR",
-            str(Path.home() / ".hermes" / "profiles" / "fork" / "cache" / "scratch"),
+            str(Path.home() / ".hermes" / "profiles" / "fork" / "cache" / "scratch"),  # health: allow HX001 -- self-test fallback, never used in production
         )
     )
     scratch.mkdir(parents=True, exist_ok=True)

@@ -13,13 +13,15 @@ import sys
 import tempfile
 from pathlib import Path
 
-DEFAULT_DB = Path("/var/home/rainbow/.hermes/cron/executions.db")
-_OVERRIDE = os.environ.get("HERMES_EXECUTIONS_DB", "").strip()
-EXECUTIONS_DB = Path(_OVERRIDE) if _OVERRIDE else DEFAULT_DB
+def _default_db() -> Path:  # health: allow HX001 -- intentionally targets default profile cron dir
+    override = os.environ.get("HERMES_EXECUTIONS_DB", "").strip()
+    if override:
+        return Path(override)
+    return Path.home() / ".hermes" / "cron" / "executions.db"
 
 
 def _connect(db_path: Path | None = None) -> sqlite3.Connection:
-    path = Path(db_path) if db_path else EXECUTIONS_DB
+    path = Path(db_path) if db_path else _default_db()
     conn = sqlite3.connect(str(path), timeout=5.0)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL")
@@ -232,7 +234,7 @@ def main(argv=None) -> int:
         return _self_test()
     if args.migrate:
         try:
-            added = ensure_lease_column(DEFAULT_DB)
+            added = ensure_lease_column(_default_db())
             print("OK" if added else "already exists")
             return 0
         except sqlite3.OperationalError as exc:

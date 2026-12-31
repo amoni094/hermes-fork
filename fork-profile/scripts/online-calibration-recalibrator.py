@@ -38,7 +38,7 @@ def _hermes_root() -> Path:
     profiles/fork/cache/ regardless of which form is used.
     """
     env = os.environ.get("HERMES_HOME", "").strip()
-    p = Path(env).expanduser() if env else Path.home() / ".hermes"
+    p = Path(env).expanduser() if env else Path.home() / ".hermes"  # health: allow HX001 -- must resolve at call time; this is the .hermes root by design
     if p.name != ".hermes" and p.parent.name == "profiles":
         p = p.parent.parent
     return p
@@ -405,7 +405,7 @@ def main(argv=None) -> int:
     cal_log, state_path = _paths()
     try:
         result = run(cal_log, state_path, update=not args.status)
-    except Exception as e:
+    except Exception as e:  # health: allow BLE001 -- top-level main guard; prints and exits
         print(f"ERROR: {type(e).__name__}: {e}", file=sys.stderr)
         return 1
     _print_summary(result)
