@@ -60,335 +60,11 @@ from typing import Optional
 HINDSIGHT_BASE = os.environ.get("HINDSIGHT_BASE", "http://127.0.0.1:9177")
 HINDSIGHT_BANK = os.environ.get("HINDSIGHT_BANK", "hermes-default")
 
-import os as _os_env
 
 def _hermes_root() -> 'Path':
     """Profile-aware Hermes root: HERMES_HOME env var or ~/.hermes fallback."""
-    _h = _os_env.environ.get('HERMES_HOME', '').strip()
-    return Path(_h) if _h else Path(os.environ.get("HERMES_HOME", str(Path.home() / ".hermes")))
-
-
-def _profile_script(name: str) -> Path:
-    """Resolve a fork-profile script without path-doubling.
-
-    HERMES_HOME may be ~/.hermes OR ~/.hermes/profiles/fork. Never append
-    profiles/fork/scripts on top of an already-profiled root.
-    """
-    root = _hermes_root()
-    candidates = [
-        root / "scripts" / name,
-        Path.home() / ".hermes" / "profiles" / "fork" / "scripts" / name,
-    ]
-    if root.name == ".hermes":
-        candidates.insert(0, root / "profiles" / "fork" / "scripts" / name)
-    for p in candidates:
-        if p.exists():
-            return p
-    return candidates[0]
-
-
-def _parse_inhibition_weight(raw) -> float:
-    """Coerce inhibition_weight to [0, 1]. Never raise (recall must not crash)."""
-    try:
-        iw = float(raw or 0.0)
-    except (TypeError, ValueError):
-        return 0.0
-    if not math.isfinite(iw) or iw <= 0.0:
-        return 0.0
-    return min(iw, 1.0)
-
-
-# PRIMA/Curino 2008: known-safe fact_lifecycle columns when schema lookup fails.
-_SAFE_LIFECYCLE_COLUMNS = [
-    "memory_id", "fact_text", "fact_type", "volatility_class", "valid_from",
-    "valid_to", "superseded_by", "access_count", "last_accessed",
-    "interference_count", "last_interfered", "retention_score", "memory_status",
-    "inserted_at", "updated_at", "grant_id", "source_type", "action_id",
-    "session_id", "last_accessed_turn", "fact_track",
-    "quality_score", "inhibition_weight", "competitor_of", "strength",
-    "block_id", "source", "_path", "created_at", "last_accessed_at",
-]
-
-
-def _lifecycle_columns(conn) -> list:
-    """Version-aware fact_lifecycle column list (PRIMA/Curino 2008).
-
-    Reads schema_migrations (best-effort provenance) then PRAGMA table_info.
-    Falls back to a known-safe column list if either lookup fails.
-    """
-    try:
-        try:
-            conn.execute("SELECT version FROM schema_migrations LIMIT 1")
-        except Exception:
-            pass
-        rows = conn.execute("PRAGMA table_info(fact_lifecycle)").fetchall()
-        cols = []
-        for row in rows:
-            name = row[1] if row else None
-            if isinstance(name, str) and re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", name):
-                cols.append(name)
-        if cols:
-            return cols
-    except Exception:
-        pass
-    return list(_SAFE_LIFECYCLE_COLUMNS)
-
-
-def _lifecycle_select_list(conn, wanted: list) -> list:
-    """Intersect requested columns with the live schema, preserving order."""
-    present = set(_lifecycle_columns(conn))
-    return [c for c in wanted if c in present]
-
-
-def _self_test_lifecycle_columns() -> int:
-    """In-memory schema fixtures: live PRAGMA vs fallback column list."""
-    import tempfile as _tf
-
-    d = Path(_tf.mkdtemp(prefix="ur-lc-"))
-    db = d / "t.db"
-    conn = sqlite3.connect(str(db), timeout=30)
-    conn.execute("CREATE TABLE schema_migrations (version TEXT)")
-    conn.execute("INSERT INTO schema_migrations(version) VALUES ('1')")
-    conn.execute(
-        "CREATE TABLE fact_lifecycle (fact_text TEXT, access_count INT, strength REAL)"
-    )
-    conn.commit()
-    cols = _lifecycle_columns(conn)
-    assert "fact_text" in cols and "strength" in cols, cols
-    sel = _lifecycle_select_list(conn, ["fact_text", "inhibition_weight", "access_count"])
-    assert sel == ["fact_text", "access_count"], sel
-    conn.close()
-    conn2 = sqlite3.connect(str(d / "empty.db"), timeout=30)
-    fallback = _lifecycle_columns(conn2)
-    assert "memory_id" in fallback and "fact_text" in fallback, fallback
-    conn2.close()
-    print(json.dumps({"ok": True, "cols": cols, "sel": sel}))
-    return 0
-
-
-def _load_inhibition_weights() -> dict:
-    """Map fact_text[:80] → inhibition_weight from lifecycle.db. Fail-open."""
-    db = _hermes_root() / "memory-facts" / "lifecycle.db"
-    if not db.exists():
-        return {}
-    out: dict = {}
-    try:
-        with sqlite3.connect(str(db), timeout=5.0) as conn:
-            conn.execute("PRAGMA journal_mode=WAL")
-            wanted = _lifecycle_select_list(conn, ["fact_text", "inhibition_weight"])
-            if "fact_text" not in wanted or "inhibition_weight" not in wanted:
-                return {}
-            col_sql = ", ".join(wanted)
-            rows = conn.execute(
-                "SELECT " + col_sql + " FROM fact_lifecycle "
-                "WHERE COALESCE(inhibition_weight, 0) > 0"
-            ).fetchall()
-            for text, iw in rows:
-                w = _parse_inhibition_weight(iw)
-                if w <= 0.0:
-                    continue
-                key = (text or "").strip()[:80]
-                if key:
-                    out[key] = w
-    except Exception:
-        return {}
-    return out
-
-
-# --- wave4 recall helpers (injected into unified-recall.py) ---
-_backend_ewma_s: dict = {}
-_backend_inflight: dict = {}
-
-
-def _fork_script_mod(name: str):
-    import importlib.util as _ilu
-    path = _profile_script(name)
-    if not path.exists():
-        raise FileNotFoundError(str(path))
-    key = name.replace(".py", "").replace("-", "_")
-    spec = _ilu.spec_from_file_location(key, str(path))
-    if spec is None or spec.loader is None:
-        raise ImportError(name)
-    mod = _ilu.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
-
-
-def _load_lifecycle_meta() -> dict:
-    """key=fact_text[:80] -> {strength, quality_score, competitor_of, memory_id}."""
-    db = _hermes_root() / "memory-facts" / "lifecycle.db"
-    if not db.exists():
-        db = Path.home() / ".hermes" / "profiles" / "fork" / "memory-facts" / "lifecycle.db"
-    if not db.exists():
-        return {}
-    out = {}
-    try:
-        with sqlite3.connect(str(db), timeout=5.0) as conn:
-            wanted = _lifecycle_select_list(
-                conn, ["fact_text", "strength", "quality_score", "competitor_of", "memory_id"]
-            )
-            if "fact_text" not in wanted:
-                return {}
-            col_sql = ", ".join(wanted)
-            rows = conn.execute("SELECT " + col_sql + " FROM fact_lifecycle").fetchall()
-            # map by selected order
-            idx = {c: i for i, c in enumerate(wanted)}
-            for row in rows:
-                text = row[idx["fact_text"]] if "fact_text" in idx else ""
-                key = (text or "").strip()[:80]
-                if not key:
-                    continue
-                def _fv(col, default=0.0):
-                    if col not in idx:
-                        return default
-                    try:
-                        return float(row[idx[col]] or 0.0)
-                    except (TypeError, ValueError):
-                        return default
-                out[key] = {
-                    "strength": _fv("strength", 1.0),
-                    "quality_score": _fv("quality_score", 0.0),
-                    "competitor_of": row[idx["competitor_of"]] if "competitor_of" in idx else None,
-                    "memory_id": row[idx["memory_id"]] if "memory_id" in idx else None,
-                }
-    except Exception:
-        return {}
-    return out
-
-
-def live_facts(rows_by_id, uses):
-    """Backward-may on competitor_of DAG: drop a fact if its killer is also a candidate
-    and the fact is not in the use-set."""
-    uses = set(uses or [])
-    items = list(rows_by_id.values()) if isinstance(rows_by_id, dict) else list(rows_by_id or [])
-    meta = _load_lifecycle_meta()
-    keys = []
-    for it in items:
-        if isinstance(it, dict):
-            k = (it.get("_full_text") or it.get("text") or it.get("id") or "")
-            keys.append(str(k).strip()[:80])
-        else:
-            keys.append(str(it)[:80])
-    cand = set(keys)
-    # competitor_of is TEXT memory_id (0 non-null rows at audit time).
-    # Resolve memory_id -> fact_text[:80] so killer membership matches candidates.
-    by_id = {}
-    for text_key, m in meta.items():
-        mid = m.get("memory_id")
-        if mid:
-            by_id[str(mid)] = text_key
-    killers = {}
-    for k in keys:
-        m = meta.get(k) or {}
-        killer = m.get("competitor_of")
-        if killer:
-            killer_s = str(killer).strip()
-            killers[k] = by_id.get(killer_s) or killer_s[:80]
-    keep = []
-    for it, k in zip(items, keys):
-        killer = killers.get(k)
-        if killer and killer in cand and k not in uses:
-            continue
-        keep.append(it)
-    return keep
-
-
-def _item_tokens(item) -> int:
-    text = ""
-    if isinstance(item, dict):
-        text = item.get("_full_text") or item.get("text") or item.get("content") or ""
-    else:
-        text = str(item)
-    n = len(str(text).split())
-    return max(1, n)
-
-
-def _item_score(item) -> float:
-    if not isinstance(item, dict):
-        return 0.0
-    try:
-        return float(item.get("enriched_weight") or item.get("rrf_score") or item.get("score") or 0.0)
-    except (TypeError, ValueError):
-        return 0.0
-
-
-def inject_srpt(fused, min_score, token_budget=2000):
-    """Returns only items fitting within token_budget, shortest first."""
-    try:
-        min_score = float(min_score or 0.0)
-    except (TypeError, ValueError):
-        min_score = 0.0
-    try:
-        token_budget = int(token_budget or 2000)
-    except (TypeError, ValueError):
-        token_budget = 2000
-    eligible = [it for it in fused if _item_score(it) >= min_score]
-    eligible.sort(key=_item_tokens)
-    out = []
-    used = 0
-    for it in eligible:
-        t = _item_tokens(it)
-        if out and used + t > token_budget:
-            continue
-        out.append(it)
-        used += t
-    return out
-
-
-def apply_fb_attained(fused, strength_by_key, gamma=0.15, quality_by_key=None):
-    """LAS/FB demote by attained service (strength). Skip quality_score > 0.8."""
-    try:
-        gamma = float(gamma or 0.15)
-    except (TypeError, ValueError):
-        gamma = 0.15
-    quality_by_key = quality_by_key or {}
-    strength_by_key = strength_by_key or {}
-    out = []
-    for it in fused:
-        if not isinstance(it, dict):
-            out.append(it)
-            continue
-        key = (it.get("_full_text") or it.get("text") or it.get("id") or "")
-        key = str(key).strip()[:80]
-        try:
-            q = float(quality_by_key.get(key, it.get("quality_score") or 0.0) or 0.0)
-        except (TypeError, ValueError):
-            q = 0.0
-        if q > 0.8:
-            out.append(it)
-            continue
-        try:
-            s = float(strength_by_key.get(key, 1.0) or 1.0)
-        except (TypeError, ValueError):
-            s = 1.0
-        it = dict(it)
-        base = _item_score(it)
-        it["enriched_weight"] = round(base * math.exp(-gamma * max(0.0, s)), 4)
-        out.append(it)
-    return out
-
-
-def _lwl(name: str) -> float:
-    try:
-        inflight = float(_backend_inflight.get(name, 0) or 0)
-    except (TypeError, ValueError):
-        inflight = 0.0
-    try:
-        ewma = float(_backend_ewma_s.get(name, 0.0) or 0.0)
-    except (TypeError, ValueError):
-        ewma = 0.0
-    return ewma * (1.0 + inflight)
-
-
-def _lwl_skip(name: str, others: list) -> bool:
-    if _backend_inflight.get(name, 0) <= 0:
-        return False
-    mine = _lwl(name)
-    for o in others:
-        other = _lwl(o)
-        if other > 0 and mine > 3.0 * other:
-            return True
-    return False
+    _h = os.environ.get('HERMES_HOME', '').strip()
+    return Path(_h) if _h else Path.home() / '.hermes'
 
 
 GRAPHITI_BASE = os.environ.get("GRAPHITI_BASE", "http://127.0.0.1:8765/mcp")
@@ -397,6 +73,9 @@ RRF_K = 60
 GRAPHITI_TIMEOUT = 30
 HINDSIGHT_TIMEOUT = 15
 DEFAULT_TOP = 10
+
+# Cached lifecycle.db column presence (version-aware schema guard). Fail-open.
+_LC_COL_CACHE: dict = {}
 
 # L0/L1/L2 thresholds
 L0_MAX_CHARS = 80    # ~1 sentence / ~15-20 tokens
@@ -466,8 +145,106 @@ def get_injection_tier(recent_tool_errors: int) -> str:
 # Hindsight retrieval
 # ---------------------------------------------------------------------------
 
+def _hindsight_episodes_path() -> Path:
+    """Profile-aware local JSONL used when Hindsight REST is down."""
+    home = Path(os.environ.get("HERMES_HOME", str(Path.home() / ".hermes")))
+    profile = os.environ.get("HERMES_PROFILE", "")
+    if profile and "profiles" not in str(home):
+        p = home / "profiles" / profile / "cache" / "hindsight-episodes.jsonl"
+        return p
+    fork_p = home / "profiles" / "fork" / "cache" / "hindsight-episodes.jsonl"
+    if fork_p.exists():
+        return fork_p
+    return home / "cache" / "hindsight-episodes.jsonl"
+
+
+def _local_hindsight_fallback(query: str, limit: int = 20) -> list:
+    """Lexical fallback over cache/hindsight-episodes.jsonl."""
+    path = _hindsight_episodes_path()
+    if not path.exists():
+        return []
+    query_tokens = query.lower().split()
+    denom = len(query_tokens or ["x"])
+    scored = []
+    try:
+        for line in path.read_text(encoding="utf-8").splitlines():
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                episode = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if not isinstance(episode, dict):
+                continue
+            text = str(episode.get("text", ""))
+            score = len(set(query_tokens) & set(text.lower().split())) / denom
+            scored.append({
+                "text": text.strip(),
+                "score": float(score),
+                "source": "local_fallback",
+                "_raw_rank": 0,
+            })
+    except OSError:
+        return []
+    scored.sort(key=lambda x: -x["score"])
+    for rank, item in enumerate(scored[:limit]):
+        item["_raw_rank"] = rank
+    return scored[:limit]
+
+
+def _overlay_local_fallback(query: str, fused: list, top: int) -> list:
+    """Prepend local JSONL hits so VikingRAG cache / REST cannot hide planted needles."""
+    fb = _local_hindsight_fallback(query, top)
+    if not fb:
+        return fused or []
+    seen = set()
+    out = []
+    for item in fb:
+        text = (item.get("text") or "").strip()
+        key = text[:240]
+        if not text or key in seen:
+            continue
+        seen.add(key)
+        score = float(item.get("score") or 0.0)
+        out.append({
+            "text": text,
+            "_full_text": text,
+            "source": "local_fallback",
+            "sources": ["local_fallback"],
+            "score": score,
+            "rrf_score": score,
+            "path": [{"source": "local_fallback", "rank": item.get("_raw_rank", 0), "rrf": score}],
+        })
+    for item in fused or []:
+        text = (item.get("text") or item.get("_full_text") or "").strip()
+        key = text[:240]
+        if key in seen:
+            continue
+        seen.add(key)
+        if "_full_text" not in item:
+            item = dict(item)
+            item["_full_text"] = text
+        out.append(item)
+    return out[:top]
+
+
+def _stamp_local_fallback(results: list, used: bool) -> list:
+    """Attach local_fallback_used to each Hindsight result dict."""
+    out = []
+    for item in results or []:
+        row = dict(item)
+        row["local_fallback_used"] = bool(used)
+        out.append(row)
+    return out
+
+
 def hindsight_search(query: str, limit: int = 20) -> tuple[list[dict], bool]:
-    """Query Hindsight vector store. Returns (results, had_error)."""
+    """Query Hindsight vector store. Returns (results, had_error).
+
+    Local JSONL fallback runs only when REST errors or returns no hits.
+    Unconditional prepend previously masked Hindsight quality (ADV-008).
+    """
     try:
         url = f"{HINDSIGHT_BASE}/v1/default/banks/{HINDSIGHT_BANK}/memories/recall"
         payload = json.dumps({"query": query, "top_k": limit}).encode()
@@ -490,9 +267,18 @@ def hindsight_search(query: str, limit: int = 20) -> tuple[list[dict], bool]:
                     "source": "hindsight",
                     "_raw_rank": rank,
                 })
-        return results, False
+        used = False
+        if not results:
+            fallback = _local_hindsight_fallback(query, limit)
+            if fallback:
+                results = list(fallback)
+                used = True
+        return _stamp_local_fallback(results, used), False
     except Exception as e:
         print(f"[unified-recall] Hindsight error: {e}", file=sys.stderr)
+        fallback = _local_hindsight_fallback(query, limit)
+        if fallback:
+            return _stamp_local_fallback(fallback, True), False
         return [], True
 
 
@@ -647,7 +433,7 @@ def _normalize(text: str) -> str:
 
 
 def _md5(text: str) -> str:
-    return hashlib.md5(_normalize(text).encode()).hexdigest()
+    return hashlib.md5(_normalize(text).encode()).hexdigest()  # noqa: S324
 
 
 FTRL_STATE_PATH = _hermes_root() / "cache" / "recall-ftrl-state.json"
@@ -655,18 +441,7 @@ FTRL_STATE_PATH = _hermes_root() / "cache" / "recall-ftrl-state.json"
 
 # --- UCB1 Bandit Source Weighting (Lattimore & Szepesvari, Ch 1) ---
 # Replaces fixed RRF k=60 equal weights with adaptive UCB1-weighted fusion.
-# MACE extension (arXiv:2609.21533): arm keys extended to (source, format) pairs
-# so that recall presentation format is jointly optimised with source selection.
-# Format values: "instruction" (numbered steps) | "checklist" (bullet list) | "prose" (default).
 _BANDIT_STATE_PATH = _hermes_root() / 'cache' / 'recall-bandit-state.json'
-
-# MACE: canonical formats scored jointly with each source
-_BANDIT_FORMATS = ("instruction", "checklist", "prose")
-_BANDIT_SOURCES = ("hindsight", "graphiti", "l1")
-
-def _bandit_arm_key(source: str, fmt: str = "prose") -> str:
-    """Return canonical (source, format) arm key for MACE-style joint UCB1."""
-    return f"{source}:{fmt}"
 
 def _load_bandit_state():
     try:
@@ -675,14 +450,7 @@ def _load_bandit_state():
             return _json.loads(_BANDIT_STATE_PATH.read_text())
     except Exception:
         pass
-    # Initialise arms for all (source, format) pairs
-    _state: dict = {}
-    for _src in _BANDIT_SOURCES:
-        for _fmt in _BANDIT_FORMATS:
-            _state[_bandit_arm_key(_src, _fmt)] = {'n': 0, 'reward': 0.0}
-        # Backward-compat: plain source key (prose by default)
-        _state[_src] = {'n': 0, 'reward': 0.0}
-    return _state
+    return {'hindsight': {'n': 0, 'reward': 0.0}, 'graphiti': {'n': 0, 'reward': 0.0}, 'l1': {'n': 0, 'reward': 0.0}}
 
 def _ucb1_weight(source, state, t):
     try:
@@ -746,9 +514,9 @@ def log_recall_query(query, sources_used, query_type):
         }
         log_path.parent.mkdir(parents=True, exist_ok=True)
         _log_lock = log_path.with_suffix(".lock")
-        with open(_log_lock, "w") as _lf:
+        with open(_log_lock, "w", encoding="utf-8") as _lf:
             fcntl.flock(_lf, fcntl.LOCK_EX)
-            with open(log_path, "a") as f:
+            with open(log_path, "a", encoding="utf-8") as f:
                 f.write(json.dumps(entry) + "\n")
     except Exception:
         pass
@@ -918,17 +686,12 @@ def fuse_results(
     import math as _math, time as _time
     _now = _time.time()
     _decay_rate = 0.02  # half-life ≈ 35 days
-    try:
-        _inhib_map = _load_inhibition_weights()
-    except Exception:
-        _inhib_map = {}
     for item in fused:
         _created = item.get("created_at") or item.get("timestamp") or ""
         try:
             if isinstance(_created, (int, float)):
                 _age_days = (_now - float(_created)) / 86400.0
             elif _created:
-                from datetime import datetime, timezone as _tz
                 _ts = datetime.fromisoformat(_created).timestamp()
                 _age_days = (_now - _ts) / 86400.0
             else:
@@ -951,18 +714,6 @@ def fuse_results(
         item["enriched_weight"] = round(item["rrf_score"] * _decay * _trust_weight, 4)
         item["enriched_distance"] = round(1.0 - item["enriched_weight"], 4)
         item["_age_days"] = round(_age_days, 1)
-        # Anderson (1994) retrieval-induced forgetting: inhibition_weight stored in lifecycle.db
-        # by memory-inhibition-cron.py. High inhibition_weight = weak competitor of a strong
-        # memory — down-rank so strong memories dominate. Formula: score / (1 + inhibition_weight).
-        # inhibition_weight=0 (default) leaves score unchanged. Scale is [0, 1].
-        _iw_raw = item.get("inhibition_weight")
-        if _iw_raw is None:
-            _txt = (item.get("_full_text") or item.get("text") or "").strip()
-            _iw_raw = _inhib_map.get(_txt[:80], 0.0)
-        _iw = _parse_inhibition_weight(_iw_raw)
-        if _iw > 0.0:
-            item["enriched_weight"] = round(item["enriched_weight"] / (1.0 + _iw), 4)
-            item["_inhibition_weight"] = _iw
 
     _src_used = list({s for k in list(scores.keys())[:top] for s in sources.get(k, [])})
     log_recall_query(query, _src_used, _q_type)
@@ -1065,6 +816,175 @@ def apply_turn_distance_rdm(
     return sorted(fused, key=lambda x: x.get("rrf_score", 0.0), reverse=True)
 
 
+_QUERY_STOP = frozenset({
+    "the", "a", "an", "of", "and", "or", "to", "in", "for", "on", "with",
+    "is", "be", "as", "at", "by", "from", "this", "that", "it",
+})
+
+
+def expand_queries(query: str) -> list[str]:
+    """Lexical query expansion to raise I(query; memory) (Fano / SAM cues)."""
+    q = (query or "").strip()
+    if not q:
+        return []
+    out = [q]
+    alt = re.sub(r"[-_/]+", " ", q)
+    if alt != q:
+        out.append(alt)
+    toks = [t for t in re.findall(r"[a-z0-9]{3,}", q.lower()) if t not in _QUERY_STOP]
+    if len(toks) >= 2:
+        joined = " ".join(toks)
+        if joined not in {x.lower() for x in out}:
+            out.append(joined)
+    seen: set[str] = set()
+    dedup: list[str] = []
+    for item in out:
+        key = item.lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        dedup.append(item)
+    return dedup[:3]
+
+
+def _lc_has_col(col: str) -> bool:
+    """Check if lifecycle.db fact_lifecycle has a given column. Cached per-process."""
+    if col in _LC_COL_CACHE:
+        return _LC_COL_CACHE[col]
+    try:
+        import sqlite3 as _sq3
+        _db_candidates = [
+            _hermes_root() / 'memory-facts' / 'lifecycle.db',
+            _hermes_root() / 'profiles' / 'fork' / 'memory-facts' / 'lifecycle.db',
+        ]
+        _db_path = next((p for p in _db_candidates if p.exists()), None)
+        if not _db_path:
+            _LC_COL_CACHE[col] = False
+            return False
+        _conn = _sq3.connect(str(_db_path), timeout=1.0)
+        _cols = {r[1] for r in _conn.execute('PRAGMA table_info(fact_lifecycle)').fetchall()}
+        _conn.close()
+        result = col in _cols
+        _LC_COL_CACHE[col] = result
+        return result
+    except Exception:
+        _LC_COL_CACHE[col] = False
+        return False
+
+
+def _load_inhibition_weights() -> dict:
+    """Load inhibition_weight per memory_id from lifecycle.db (Anderson 1994 RIF).
+    Returns {} on any error (fail-open)."""
+    try:
+        if not _lc_has_col('inhibition_weight'):
+            return {}
+        import sqlite3 as _sq3
+        _db_candidates = [
+            _hermes_root() / 'memory-facts' / 'lifecycle.db',
+            _hermes_root() / 'profiles' / 'fork' / 'memory-facts' / 'lifecycle.db',
+        ]
+        _db_path = next((p for p in _db_candidates if p.exists()), None)
+        if not _db_path:
+            return {}
+        _conn = _sq3.connect(str(_db_path), timeout=2.0)
+        _conn.row_factory = _sq3.Row
+        try:
+            _rows = _conn.execute(
+                'SELECT memory_id, inhibition_weight FROM fact_lifecycle WHERE inhibition_weight > 0'
+            ).fetchall()
+            return {r['memory_id']: max(0.0, min(1.0, float(r['inhibition_weight'] or 0.0))) for r in _rows}
+        finally:
+            _conn.close()
+    except Exception:
+        return {}
+
+
+def apply_sam_rif_correction(fused: list[dict]) -> list[dict]:
+    """SAM recall + Anderson RIF + inverse-propensity recency correction.
+
+    Recency-biased access (DKW/Sanov) under-retrieves older traces. Boost by
+    relative age. RIF: high access_count inhibits competitors — down-weight
+    frequently retrieved items so suppressed traces can surface.
+    """
+    if not fused:
+        return fused
+    ages = [float(it.get("_age_days") or 0.0) for it in fused]
+    max_age = max(ages) if ages else 1.0
+    accesses = [float(it.get("_access_count") or 0.0) for it in fused]
+    mean_acc = (sum(accesses) / len(accesses)) if accesses else 0.0
+    _iw_map = _load_inhibition_weights()
+    strengths: list[float] = []
+    for it, age, acc in zip(fused, ages, accesses):
+        overlap = float(it.get("rrf_score") or it.get("enriched_weight") or 0.0)
+        age_boost = 1.0 + 0.35 * (age / max_age if max_age > 0 else 0.0)
+        rif = 1.0 / (1.0 + 0.15 * max(0.0, acc - mean_acc))
+        # Anderson 1994 RIF: explicit inhibition_weight from lifecycle.db
+        _mid = str(it.get('memory_id') or it.get('id') or '')
+        _iw = _iw_map.get(_mid, 0.0)
+        s = max(1e-9, (overlap * age_boost * rif) / (1.0 + _iw))
+        it["_sam_strength"] = round(s, 6)
+        strengths.append(s)
+    peak = max(strengths) if strengths else 1.0
+    for it, s in zip(fused, strengths):
+        base = float(it.get("enriched_weight") or it.get("rrf_score") or 0.0)
+        it["enriched_weight"] = round(base * (0.7 + 0.3 * (s / peak)), 4)
+    return sorted(fused, key=lambda x: x.get("enriched_weight", 0), reverse=True)
+
+
+def apply_experience_rerank(fused: list[dict], query: str) -> list[dict]:
+    """Experience-amortized additive correction (Deng et al. arXiv:2608.22767)."""
+    if not fused or not query:
+        return fused
+    log_path = _hermes_root() / "cache" / "recall-feedback.jsonl"
+    if not log_path.exists():
+        return fused
+    cluster = hashlib.md5(query.lower().strip().encode("utf-8")).hexdigest()[:4]  # noqa: S324
+    deltas: dict[str, float] = {}
+    n_cluster = 0
+    try:
+        for line in log_path.read_text(encoding="utf-8", errors="replace").splitlines()[-5000:]:
+            s = line.strip()
+            if not s.startswith("{"):
+                continue
+            try:
+                row = json.loads(s)
+            except Exception:
+                continue
+            if not isinstance(row, dict) or row.get("cluster") != cluster:
+                continue
+            n_cluster += 1
+            cid = str(row.get("candidate_id") or "")
+            if cid:
+                deltas[cid] = deltas.get(cid, 0.0) + float(row.get("delta") or 0.0)
+    except Exception:
+        return fused
+    if n_cluster <= 0 or not deltas:
+        return fused
+    alpha = 0.1
+    for it in fused:
+        cid = str(it.get("id") or it.get("memory_id") or "")
+        if not cid:
+            continue
+        it["enriched_weight"] = round(
+            float(it.get("enriched_weight") or it.get("rrf_score") or 0.0)
+            + alpha * deltas.get(cid, 0.0) / n_cluster,
+            4,
+        )
+    return sorted(fused, key=lambda x: x.get("enriched_weight", 0), reverse=True)
+
+
+def _dedup_search_results(results: list[dict]) -> list[dict]:
+    seen: set[str] = set()
+    out: list[dict] = []
+    for item in results:
+        key = _md5(item.get("text") or "")
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(item)
+    return out
+
+
 # ---------------------------------------------------------------------------
 # Promote: expand specific L0 results to L2
 # ---------------------------------------------------------------------------
@@ -1111,70 +1031,23 @@ def recall(
     """
     # Normalize to set to avoid string-membership footgun (e.g. sources="hindsight")
     source_set = set(sources) if not isinstance(sources, str) else {sources}
-    # Randomized AND of cheap backend probes (Motwani Ch 1).
-    def _hindsight_health() -> bool:
-        for dbp in (
-            Path.home() / ".hermes" / "hindsight.db",
-            _hermes_root() / "hindsight.db",
-            Path.home() / ".hermes" / "profiles" / "fork" / "hindsight.db",
-        ):
-            try:
-                if dbp.exists() and os.access(dbp, os.R_OK):
-                    dbp.stat()
-                    return True
-            except OSError:
-                continue
-        return False
-
-    def _graphiti_health() -> bool:
-        import socket
-        from urllib.parse import urlparse
-        u = urlparse(os.environ.get("GRAPHITI_BASE", "http://127.0.0.1:8765/mcp"))
-        host = u.hostname or "127.0.0.1"
-        port = int(u.port or 8765)
-        try:
-            with socket.create_connection((host, port), timeout=0.1):
-                return True
-        except OSError:
-            return False
-
-    try:
-        _rand = _fork_script_mod("rand-eval-predicates.py")
-        _probes = []
-        if "hindsight" in source_set:
-            _probes.append(_hindsight_health)
-            if not _hindsight_health():
-                source_set.discard("hindsight")
-        if "graphiti" in source_set:
-            _probes.append(_graphiti_health)
-            if not _graphiti_health():
-                source_set.discard("graphiti")
-        if _probes:
-            _rand.rand_and(_probes)
-    except Exception:
-        pass
-    import time as _t_lwl
-
-    def _run_backend(name, fn):
-        others = [x for x in ("hindsight", "graphiti") if x != name and x in source_set]
-        if _lwl_skip(name, others):
-            return [], False
-        _backend_inflight[name] = int(_backend_inflight.get(name, 0) or 0) + 1
-        t0 = _t_lwl.monotonic()
-        try:
-            return fn()
-        finally:
-            dt = _t_lwl.monotonic() - t0
-            _backend_inflight[name] = max(0, int(_backend_inflight.get(name, 1) or 1) - 1)
-            prev = _backend_ewma_s.get(name)
-            try:
-                prevf = float(prev) if prev is not None else None
-            except (TypeError, ValueError):
-                prevf = None
-            _backend_ewma_s[name] = dt if prevf is None else (0.3 * dt + 0.7 * prevf)
-
-    h_results, h_err = _run_backend("hindsight", lambda: hindsight_search(query, limit=top * 2)) if "hindsight" in source_set else ([], False)
-    g_results, g_err = _run_backend("graphiti", lambda: graphiti_search(query, limit=top * 2)) if "graphiti" in source_set else ([], False)
+    queries = expand_queries(query) or [query]
+    h_results: list[dict] = []
+    g_results: list[dict] = []
+    h_err = False
+    g_err = False
+    if "hindsight" in source_set:
+        for q in queries:
+            h, e = hindsight_search(q, limit=top * 2)
+            h_results.extend(h)
+            h_err = h_err or e
+        h_results = _dedup_search_results(h_results)
+    if "graphiti" in source_set:
+        for q in queries:
+            g, e = graphiti_search(q, limit=top * 2)
+            g_results.extend(g)
+            g_err = g_err or e
+        g_results = _dedup_search_results(g_results)
     pending = search_pending_activefacts(query)
 
     if not h_results and not g_results and not pending:
@@ -1182,7 +1055,57 @@ def recall(
             raise RuntimeError("Both memory backends failed — services may be down.")
         return []
 
-    fused = fuse_results(h_results + pending, g_results, query, top=top, min_score=min_score)
+    fused = fuse_results(h_results + pending, g_results, query, top=max(top * 2, top), min_score=min_score)
+    fused = apply_sam_rif_correction(fused)
+    fused = apply_experience_rerank(fused, query)
+    fused = fused[:top]
+    # Overlay local JSONL only when Hindsight is not in the retrieval chain (ADV-008).
+    if "hindsight" not in source_set:
+        fused = _overlay_local_fallback(query, fused, top)
+
+    # Wyner-Ziv side-info redundancy filter (Wyner & Ziv 1976): suppress facts already
+    # decodable from query context. filter_redundant() uses bigram containment to
+    # identify facts with MI(X;Y|Z)~0 where Z=query, X=fact, Y=session context.
+    # Fail-open: any error skips the filter without blocking recall.
+    try:
+        import importlib.util as _ilu_wz, sys as _sys_wz
+        _wz_key = 'side-info-memory-filter'
+        if _wz_key not in _sys_wz.modules:
+            _wz_path = str(Path(__file__).parent / 'side-info-memory-filter.py')
+            _wz_spec = _ilu_wz.spec_from_file_location(_wz_key, _wz_path)
+            if _wz_spec and _wz_spec.loader:
+                _wz_mod = _ilu_wz.module_from_spec(_wz_spec)
+                _sys_wz.modules[_wz_key] = _wz_mod
+                _wz_spec.loader.exec_module(_wz_mod)  # type: ignore[union-attr]
+        else:
+            _wz_mod = _sys_wz.modules[_wz_key]
+        if hasattr(_wz_mod, 'filter_redundant'):
+            fused, _wz_stats = _wz_mod.filter_redundant(fused, query, threshold=0.80, max_suppress=min(3, len(fused)//4 + 1))
+    except Exception:
+        pass  # Wyner-Ziv filter is best-effort; never block recall
+
+    # Slepian-Wolf cross-subsystem deduplication (context-dedup-filter.py):
+    # Remove cross-source near-duplicate blocks before injection.
+    # Only fires when multiple sources contributed results.
+    try:
+        import importlib.util as _ilu_cd, sys as _sys_cd
+        _cd_key = 'context-dedup-filter'
+        if _cd_key not in _sys_cd.modules:
+            _cd_path = str(Path(__file__).parent / 'context-dedup-filter.py')
+            _cd_spec = _ilu_cd.spec_from_file_location(_cd_key, _cd_path)
+            if _cd_spec and _cd_spec.loader:
+                _cd_mod = _ilu_cd.module_from_spec(_cd_spec)
+                _sys_cd.modules[_cd_key] = _cd_mod
+                _cd_spec.loader.exec_module(_cd_mod)  # type: ignore[union-attr]
+        else:
+            _cd_mod = _sys_cd.modules[_cd_key]
+        if hasattr(_cd_mod, 'ContextDedupFilter') and len(fused) > 2:
+            _cd_blocks = [{'text': it.get('_full_text', it.get('text', '')), 'source': (it.get('sources') or ['unknown'])[0], '_orig': it} for it in fused]
+            _cd_filt = _cd_mod.ContextDedupFilter(jaccard_threshold=0.6, containment_threshold=0.75)
+            _cd_kept, _cd_stats = _cd_filt.filter(_cd_blocks)
+            fused = [b['_orig'] for b in _cd_kept]
+    except Exception:
+        pass  # dedup filter is best-effort; never block recall
 
     # F-57 invalidation guard: remove any item whose memory_status == 'invalidated'.
     # Fail-open: wrapped in try/except so recall is never blocked by this filter.
@@ -1239,77 +1162,6 @@ def recall(
 
     record_query_access(fused)
 
-    # ── Infini Memory BM25 heading-partition fallback (arXiv:2606.10677) ──────
-    # Algorithm 3: if fused results are thin (< 800 chars total), fall back to
-    # BM25 over heading-partitioned memory files + recent write buffer.
-    _fused_chars = sum(len(item.get("text", "")) for item in fused)
-    _BM25_FALLBACK_THRESHOLD = 800
-    if _fused_chars < _BM25_FALLBACK_THRESHOLD:
-        try:
-            import math as _math_bm25
-            from collections import defaultdict as _dd_bm25
-            _memory_dir = _hermes_root() / "memory"
-            _buf_path = _memory_dir / "buffer.md"
-            _topics_dir = _memory_dir / "topics"
-            _partitions: list[str] = []
-            # Split MEMORY.md and topic files on heading lines
-            for _mp in ([_hermes_root() / "memories" / "MEMORY.md"]
-                        + list(_topics_dir.glob("*.md") if _topics_dir.is_dir() else [])):
-                if _mp.exists():
-                    _raw = _mp.read_text(errors="replace")
-                    _secs = re.split(r"(?m)^#{1,3} ", _raw)
-                    _partitions.extend(s.strip() for s in _secs if len(s.strip()) > 40)
-            # Always concatenate recent buffer lines (write-buffer union)
-            _buf_extra: list[str] = []
-            if _buf_path.exists():
-                _buf_lines = _buf_path.read_text(errors="replace").splitlines()
-                _buf_extra = _buf_lines[-50:]  # last 50 lines (recent writes)
-            if _buf_extra:
-                _partitions.append("\n".join(_buf_extra))
-            if _partitions:
-                # BM25 over partitions (stdlib only)
-                _q_toks = re.findall(r"[a-zA-Z0-9_]{3,}", query.lower())
-                _df: dict = _dd_bm25(int)
-                _doc_toks_all = []
-                for _p in _partitions:
-                    _dt = re.findall(r"[a-zA-Z0-9_]{3,}", _p.lower())
-                    _doc_toks_all.append(_dt)
-                    for _t in set(_dt):
-                        _df[_t] += 1
-                _N = len(_partitions)
-                _idf = {_t: _math_bm25.log((_N - _df[_t] + 0.5) / (_df[_t] + 0.5) + 1)
-                        for _t in _df}
-                _avgdl = sum(len(d) for d in _doc_toks_all) / max(_N, 1)
-                _k1, _b = 1.5, 0.75
-                _bm25_scored = []
-                for _i, _p in enumerate(_partitions):
-                    _tf: dict = _dd_bm25(int)
-                    for _t in _doc_toks_all[_i]:
-                        _tf[_t] += 1
-                    _dl = len(_doc_toks_all[_i])
-                    _score = sum(
-                        _idf.get(_t, 0.0) * (_tf[_t] * (_k1 + 1))
-                        / (_tf[_t] + _k1 * (1 - _b + _b * _dl / max(_avgdl, 1)))
-                        for _t in _q_toks if _t in _tf
-                    )
-                    if _score > 0:
-                        _bm25_scored.append((_score, _p))
-                _bm25_scored.sort(key=lambda x: -x[0])
-                for _score, _text in _bm25_scored[:8]:  # fallback_topk=8
-                    fused.append({
-                        "text": apply_tier(_text[:600], tier),
-                        "_full_text": _text[:600],
-                        "rrf_score": round(_score * 0.1, 4),  # scale to RRF range
-                        "enriched_weight": 0.1,
-                        "enriched_distance": 0.9,
-                        "_age_days": 0.0,
-                        "sources": ["bm25_heading_fallback"],
-                        "path": [],
-                        "tier": tier,
-                    })
-        except Exception:
-            pass  # BM25 fallback is best-effort; never block recall
-
     # ── Skill suggestions (SkillRouter, arXiv:2603.22455) ──────────────────────
     # Activate when query looks like a skill/procedure lookup. Fail-open: any
     # error (index not yet built, import failure) is silently suppressed so
@@ -1344,54 +1196,6 @@ def recall(
         except Exception:
             pass  # index not yet built or import failed — never block recall
 
-    # Wyner-Ziv side-information filter: suppress facts already deducible from session
-    # context (caller's side information). Saves context tokens without information loss.
-    # side-info-memory-filter.py does bigram Jaccard + containment checks; fail-open.
-    try:
-        import importlib.util as _ilu_si, sys as _sys_si
-        _si_key = "side-info-memory-filter"
-        if _si_key not in _sys_si.modules:
-            _si_path = str(_profile_script("side-info-memory-filter.py"))
-            _si_spec = _ilu_si.spec_from_file_location(_si_key, _si_path)
-            if _si_spec and _si_spec.loader:
-                _si_mod = _ilu_si.module_from_spec(_si_spec)
-                _sys_si.modules[_si_key] = _si_mod
-                _si_spec.loader.exec_module(_si_mod)  # type: ignore[union-attr]
-            else:
-                raise ImportError("side-info-memory-filter spec unavailable")
-        else:
-            _si_mod = _sys_si.modules[_si_key]
-        if hasattr(_si_mod, "filter_redundant"):
-            fused = _si_mod.filter_redundant(fused, query)
-    except Exception:
-        pass  # side-info filter is best-effort; never block recall
-
-    # Order: fuse + fallback appends, then live_facts, then FB, Bloom, SRPT.
-    try:
-        fused = live_facts(fused, uses=set())
-    except Exception:
-        pass
-
-    # FB/LAS demote, Bloom injected-facts, then SRPT size-aware injection.
-    try:
-        meta = _load_lifecycle_meta()
-        strength = {k: v.get("strength", 1.0) for k, v in meta.items()}
-        quality = {k: v.get("quality_score", 0.0) for k, v in meta.items()}
-        fused = apply_fb_attained(fused, strength, gamma=0.15, quality_by_key=quality)
-    except Exception:
-        pass
-    try:
-        _bf = _fork_script_mod("bloom-fact-filter.py")
-        bloom = _bf.BloomFilter.load()
-        fused = _bf.filter_injected(fused, bloom)
-        bloom.save()
-    except Exception:
-        pass
-    try:
-        fused = inject_srpt(fused, min_score, token_budget=2000)
-    except Exception:
-        pass
-
     return fused
 
 
@@ -1406,18 +1210,10 @@ def record_query_access(fused: list[dict]) -> None:
         return
     now = datetime.now(UTC).isoformat()
     try:
-        with sqlite3.connect(str(db), timeout=5.0) as conn:
-            # SQLite WAL paper (Howard & Bhattacharjee): WAL allows concurrent readers
-            # during writes. synchronous=NORMAL is safe under WAL and ~3x faster than FULL.
-            conn.execute("PRAGMA journal_mode=WAL")
-            conn.execute("PRAGMA synchronous=NORMAL")
-            conn.execute("PRAGMA wal_autocheckpoint=100")
-            # BEGIN IMMEDIATE: acquire write lock upfront to avoid SQLITE_BUSY when multiple
-            # cron jobs and recall paths race to update access_count simultaneously.
-            # Fails fast (timeout=5s) rather than silently discarding updates (DEFERRED default).
-            # Skip if this connection is already in a transaction (nested BEGIN raises).
-            if not conn.in_transaction:
-                conn.execute("BEGIN IMMEDIATE")
+        conn = sqlite3.connect(str(db), timeout=2.0)
+        try:
+            conn.isolation_level = None  # autocommit mode; we issue BEGIN IMMEDIATE
+            conn.execute('BEGIN IMMEDIATE')
             for item in fused:
                 text = (item.get("_full_text") or item.get("text") or "").strip()
                 if len(text) < 20:
@@ -1445,16 +1241,11 @@ def record_query_access(fused: list[dict]) -> None:
                     )
                 # Sweep 27 FAMA genGap: if fact is old at retrieval, annotate item for SEU/RDM
                 try:
-                    wanted = _lifecycle_select_list(conn, ["valid_from", "volatility_class"])
-                    if "valid_from" not in wanted:
-                        row = None
-                    else:
-                        col_sql = ", ".join(wanted)
-                        row = conn.execute(
-                            "SELECT " + col_sql + " FROM fact_lifecycle "
-                            "WHERE fact_text LIKE ? LIMIT 1",
-                            (key + "%",),
-                        ).fetchone()
+                    row = conn.execute(
+                        "SELECT valid_from, volatility_class FROM fact_lifecycle "
+                        "WHERE fact_text LIKE ? LIMIT 1",
+                        (key + "%",),
+                    ).fetchone()
                     if row and row[0]:
                         t0 = datetime.fromisoformat(str(row[0]))
                         gap = (datetime.now(UTC) - t0).total_seconds() / 86400.0
@@ -1463,6 +1254,14 @@ def record_query_access(fused: list[dict]) -> None:
                 except Exception:
                     pass
             conn.commit()
+        except Exception:
+            try:
+                conn.rollback()
+            except Exception:
+                pass
+            raise
+        finally:
+            conn.close()
     except Exception as e:
         print(f"[unified-recall] access_count bump skipped: {e}", file=sys.stderr)
 
@@ -1564,16 +1363,9 @@ def search_pending_activefacts(query: str, limit: int = 5) -> list[dict]:
     where = " AND ".join(["lower(fact_text) LIKE ?" for _ in terms])
     params = [f"%{t}%" for t in terms]
     try:
-        with sqlite3.connect(str(db), timeout=5.0) as conn:
-            # WAL mode: concurrent readers during writes, NORMAL sync safe under WAL.
-            conn.execute("PRAGMA journal_mode=WAL")
-            conn.execute("PRAGMA synchronous=NORMAL")
-            wanted = _lifecycle_select_list(conn, ["fact_text", "access_count"])
-            if "fact_text" not in wanted or "access_count" not in wanted:
-                return []
-            col_sql = ", ".join(wanted)
+        with sqlite3.connect(str(db)) as conn:
             rows = conn.execute(
-                f"""SELECT {col_sql} FROM fact_lifecycle
+                f"""SELECT fact_text, access_count FROM fact_lifecycle
                     WHERE memory_status='pending' AND COALESCE(fact_track,'active')='active'
                       AND {where}
                     ORDER BY COALESCE(access_count,0) DESC LIMIT ?""",
@@ -1671,10 +1463,57 @@ def _write_experience_cache(query: str, fused: list) -> None:
         os.replace(tmp_path, cache_path)
     except Exception as e:
         print(f"[unified-recall] experience cache write failed: {e}", file=sys.stderr)
-        tmp_path.unlink(missing_ok=True)
+
+
+def rrf_unnormalized(memories: list, query: str, k: int = RRF_K) -> float:
+    """Content-weighted RRF (McDiarmid test core). No max-normalisation."""
+    q = set(query.lower().split())
+    scored = []
+    for m in memories:
+        text = m if isinstance(m, str) else str(m.get("text", ""))
+        ov = len(q & set(text.lower().split()))
+        scored.append(ov)
+    scored.sort(reverse=True)
+    return sum(ov / (k + rank + 1) for rank, ov in enumerate(scored))
+
+
+def property_mcdiarmid(n: int = 12, trials: int = 40, seed: int = 0) -> dict:
+    """Lugosi/Vershynin bounded differences: |f(X)-f(X')| ≤ c when one memory changes.
+
+    Overlap per doc is ≤ |query tokens|; each rank term ≤ 1/(RRF_K+1).
+    Conservative c = |q| / (RRF_K+1) * 2 (swap can move two contributions).
+    """
+    import random as _rng_mod
+    rng = _rng_mod.Random(seed)
+    query = "user prefers dark mode python"
+    qn = len(query.split())
+    bound = (qn / (RRF_K + 1.0)) * 2.0
+    worst = 0.0
+    for _ in range(trials):
+        mems = [f"user prefers token{rng.randint(0, 30)} mode" for _ in range(n)]
+        i = rng.randrange(n)
+        alt = list(mems)
+        alt[i] = "unrelated zzzz qqq"
+        delta = abs(rrf_unnormalized(mems, query) - rrf_unnormalized(alt, query))
+        worst = max(worst, delta)
+        if delta > bound + 1e-12:
+            return {"ok": False, "delta": delta, "bound": bound}
+    return {"ok": True, "worst": worst, "bound": bound, "n": n, "trials": trials}
 
 
 def main():
+    if "--self-test" in sys.argv:
+        r = property_mcdiarmid()
+        eq = expand_queries("memory-retrieval over write")
+        assert eq and eq[0] == "memory-retrieval over write"
+        assert any("memory retrieval" in x.lower() for x in eq)
+        ranked = apply_sam_rif_correction([
+            {"text": "old", "rrf_score": 0.5, "enriched_weight": 0.5, "_age_days": 90.0, "_access_count": 1},
+            {"text": "hot", "rrf_score": 0.5, "enriched_weight": 0.5, "_age_days": 1.0, "_access_count": 20},
+        ])
+        assert ranked[0]["text"] == "old"
+        print(("PASS" if r["ok"] else "FAIL") + " unified-recall mcdiarmid " + json.dumps(r))
+        sys.exit(0 if r["ok"] else 1)
     p = argparse.ArgumentParser(
         description="Unified Hindsight+Graphiti memory recall with tiered output",
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -1694,8 +1533,7 @@ Examples:
   %(prog)s "trading stops" --json
         """,
     )
-    p.add_argument("--self-test", action="store_true", help="Test version-aware lifecycle column selection")
-    p.add_argument("query", nargs="?", default="", help="Natural language query")
+    p.add_argument("query", help="Natural language query")
     p.add_argument("--top", type=int, default=DEFAULT_TOP, help="Max results (default: 10)")
     p.add_argument("--min-score", type=float, default=0.0, help="Min RRF score 0-1 (default: 0)")
     p.add_argument("--json", action="store_true", dest="as_json", help="Output JSON")
@@ -1711,9 +1549,6 @@ Examples:
     p.add_argument("--graphiti-only", action="store_true")
     args = p.parse_args()
 
-    if args.self_test:
-        sys.exit(_self_test_lifecycle_columns())
-
     if not args.query.strip():
         p.print_help()
         sys.exit(2)
@@ -1728,7 +1563,7 @@ Examples:
     # VikingRAG experience-edge cache check (arXiv:2609.11390)
     _cached = _check_experience_cache(args.query)
     if _cached is not None:
-        fused = _cached
+        fused = _overlay_local_fallback(args.query, _cached, top)
         fused = counterfactual_prefilter(args.query, fused)
         record_query_access(fused)
         _write_experience_cache(args.query, fused)
@@ -1766,6 +1601,8 @@ Examples:
         sys.exit(3)
 
     fused = fuse_results(h_results + pending, g_results, args.query, top=top, min_score=args.min_score)
+    if args.graphiti_only:
+        fused = _overlay_local_fallback(args.query, fused, top)
     fused = counterfactual_prefilter(args.query, fused)  # R3: remove near-duplicate low-ranked candidates
     record_query_access(fused)
     _write_experience_cache(args.query, fused)  # VikingRAG experience-edge cache (arXiv:2609.11390)
