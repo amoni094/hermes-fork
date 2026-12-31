@@ -16,6 +16,24 @@ providers:
         context_length: 1050000
       gpt-5.6-sol:
         context_length: 1050000
+  openai-responses:
+    api: https://api.openai.com/v1
+    key_env: OPENAI_API_KEY
+    context_length: 128000
+    api_mode: codex_responses
+    models:
+      gpt-6-sol:
+        context_length: 1050000
+      gpt-6.1-sol:
+        context_length: 1050000
+      gpt-6.2-sol:
+        context_length: 1050000
+      gpt-6.3-astra:
+        context_length: 1050000
+      gpt-5.4-mini:
+        context_length: 128000
+      gpt-5.4-nano:
+        context_length: 128000
   cerebras:
     api: https://api.cerebras.ai/v1
     key_env: CEREBRAS_API_KEY
@@ -310,9 +328,7 @@ command_allowlist:
   - systemctl *
 plugins:
   enabled:
-    - tool-output-index
     - billion-context
-    - camofox
     - cobra-guard
     - compaction-gate
     - compliance-score-hook
@@ -340,7 +356,9 @@ plugins:
     - skill-routing-nudge
     - tool-auth-gate
     - tool-loop-guard
+    - tool-output-index
     - tool-result-audit
+    - tool-result-durable
     - turn-behavior-logger
     - wrong-turn-gate
   entries:
@@ -604,6 +622,7 @@ mcp_servers:
   graphiti:
     enabled: true
     url: http://127.0.0.1:8765/mcp/
+    transport: sse
   mempalace:
     command: /var/home/rainbow/.hermes/scripts/mempalace-mcp.sh
     enabled: false
@@ -877,15 +896,6 @@ telemetry:
     offer_version: 2
 network:
   force_ipv4: true
-known_plugin_toolsets:
-  webhook:
-    - camofox
-_left_core_scoped:
-  - camofox
-_left_core_installed:
-  - camofox
-_left_core_used:
-  - camofox
 gateway:
   restart_loop_guard:
     max_restarts: 5
@@ -901,7 +911,7 @@ smart_model_routing:
   reason_model: deepseek/deepseek-v4-pro
   elite_model: anthropic/claude-sonnet-5-5
   reason_analytical_model: xai/grok-4.7
-  reason_deep_model: openai/gpt-5.6-sol
+  reason_deep_model: openai-responses/gpt-6.2-sol
   reason_elite_model: anthropic/claude-opus-5
 _default_plugins_installed:
   - hermes-mobile-app-connector

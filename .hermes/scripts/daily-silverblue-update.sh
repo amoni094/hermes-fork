@@ -502,9 +502,15 @@ if [ "$reboot_needed" -eq 1 ] && [ "$AUTO_REBOOT" = '1' ]; then
   sudo -n /usr/sbin/reboot
 elif [ "$reboot_needed" -eq 1 ]; then
   log 'Reboot is required; launching desktop notification instead of auto reboot'
-  if ! systemd-run --user --unit=reboot-required-notify --collect --same-dir "$REBOOT_NOTIFY_SCRIPT"; then
-    log "Failed to launch reboot notification helper at $REBOOT_NOTIFY_SCRIPT"
-    overall_status=1
+  _rbn_rc=0
+  _rbn_stderr=$(systemd-run --user --unit=reboot-required-notify --collect --same-dir "$REBOOT_NOTIFY_SCRIPT" 2>&1) || _rbn_rc=$?
+  if [ "$_rbn_rc" -ne 0 ]; then
+    if printf '%s' "$_rbn_stderr" | grep -q 'already loaded or has a fragment file'; then
+      log 'Reboot notification unit already running from a previous run; skipping (not an error)'
+    else
+      log "Failed to launch reboot notification helper at $REBOOT_NOTIFY_SCRIPT: $_rbn_stderr"
+      overall_status=1
+    fi
   fi
 fi
 
