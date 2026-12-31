@@ -761,6 +761,26 @@ def _tier_target(tier: str, config: dict[str, Any]) -> tuple[str, str]:
     return model, provider
 
 
+def _runtime_matches_requested_provider(requested: str, runtime: dict) -> bool:
+    """True when ``runtime`` is the requested provider, not a ladder fallback.
+
+    Named custom providers (``openai-responses``) resolve as ``provider=custom``
+    with ``source=custom_provider:<name>``. That is the requested endpoint.
+    OpenRouter catch-all / session-key reuse still fail this check.
+    """
+    resolved = str(runtime.get("provider") or "").strip()
+    if not resolved:
+        return True
+    req = requested.strip().lower()
+    if resolved.lower() == req:
+        return True
+    if resolved.lower() != "custom":
+        return False
+    source = str(runtime.get("source") or "").strip().lower()
+    req_rt = str(runtime.get("requested_provider") or "").strip().lower()
+    return req_rt == req or source == f"custom_provider:{req}"
+
+
 def _resolve_tier_credentials(model: str, provider: str) -> dict[str, str] | None:
     """Resolve api_key / base_url / api_mode for ``provider`` + ``model``. Fail-open.
 
@@ -778,7 +798,7 @@ def _resolve_tier_credentials(model: str, provider: str) -> dict[str, str] | Non
         )
         return None
     resolved = str(runtime.get("provider") or "").strip()
-    if resolved and resolved.lower() != provider.lower():
+    if resolved and not _runtime_matches_requested_provider(provider, runtime):
         logger.debug(
             "smart_model_routing: resolved provider %s != requested %s; skipping switch",
             resolved, provider,
@@ -788,8 +808,10 @@ def _resolve_tier_credentials(model: str, provider: str) -> dict[str, str] | Non
     if not isinstance(api_key, str) or not api_key.strip():
         logger.debug("smart_model_routing: no api_key for provider %s; skipping switch", provider)
         return None
+    # Keep the requested named provider (openai-responses), not the ladder's
+    # generic "custom" label — switch_model needs the name for api_mode.
     return {
-        "provider": resolved or provider,
+        "provider": provider,
         "api_key": api_key,
         "base_url": str(runtime.get("base_url") or ""),
         "api_mode": str(runtime.get("api_mode") or ""),
