@@ -451,10 +451,10 @@ def _dashboard_cmdline_for_pid(pid: int) -> list[str] | None:
         if not command:
             return None
         try:
-            argv = shlex.split(command)
+            parts = shlex.split(command)
         except ValueError:
-            argv = command.split()
-        return argv or None
+            parts = command.split()
+        return [str(p) for p in parts] or None
     except (OSError, ValueError, subprocess.TimeoutExpired):
         return None
 
@@ -477,6 +477,23 @@ def _respawnable_command_for_current_install(argv: list[str]) -> list[str]:
         from hermes_cli._launchers import runtime_command
         return runtime_command(root, argv[2:])
     return list(argv)
+
+
+def _popen_outliving_update(command: list[str], **popen_kwargs) -> subprocess.Popen:
+    """``popen_detached`` for a restarted backend, saying so when Windows keeps it inside the update's job
+    (the job refuses breakaway): it may then stop when the window or session that ran the update ends."""
+    from hermes_cli import _subprocess_compat as compat
+    if not compat.IS_WINDOWS:
+        # detached-spawn: ok — a restarted dashboard backend, meant to outlive the update that relaunches it
+        return compat.popen_detached(command, **popen_kwargs)
+    try:
+        return subprocess.Popen(command, **popen_kwargs, creationflags=compat.windows_detach_flags())  # detached-spawn: ok — outside the update's job
+    except OSError as exc:
+        if getattr(exc, "winerror", None) != 5:
+            raise
+    print(f"    ⚠ Windows kept the restarted dashboard inside this update's job: it may stop when this window "
+          f"closes; start it again with: {subprocess.list2cmdline(command)}")
+    return subprocess.Popen(command, **popen_kwargs, creationflags=compat.windows_detach_flags_without_breakaway())
 
 
 def _respawn_dashboard_processes(commands: list[list[str]]) -> list[list[str]]:
@@ -502,10 +519,10 @@ def _respawn_dashboard_processes(commands: list[list[str]]) -> list[list[str]]:
             command = [*command, "--no-open"]
         try:
             with open(log_path, "ab") as log_f:
-                proc = subprocess.Popen(
-                    command, stdin=subprocess.DEVNULL, stdout=log_f, stderr=subprocess.STDOUT,
-                    # detached-spawn: ok — dashboard service launch, meant to outlive the CLI that starts it
-                    start_new_session=True, close_fds=True)
+                # Outlives this update: on Windows a bare start_new_session leaves it on the update's
+                # console and job, so it died with them.
+                proc = _popen_outliving_update(
+                    command, stdin=subprocess.DEVNULL, stdout=log_f, stderr=subprocess.STDOUT, close_fds=True)
             spawned.append((original, command, proc))
         except (OSError, ValueError) as exc:
             failed.append((original, command, str(exc)))
@@ -1143,8 +1160,19 @@ def _route_named_profile_dashboard(
         f"Routing to the machine dashboard (profile '{_launch_profile}' "
         f"preselected). Use --isolated for a dedicated per-profile server."
     )
-    reexec_argv = [
-        sys.executable, "-m", "hermes_cli.main",
+    # Re-exec through the hermes launcher so sys.path is pinned to this install.
+    # `python -m hermes_cli.main` puts cwd first; a shadow checkout there (this
+    # machine's $HOME is one) hides the install and PM boot fails with
+    # "no dependency environment is committed".
+    from hermes_cli.relaunch import resolve_hermes_bin
+    bin_path = resolve_hermes_bin()
+    if bin_path:
+        reexec_argv = [bin_path]
+    else:
+        from hermes_cli.main import PROJECT_ROOT
+        os.chdir(PROJECT_ROOT)
+        reexec_argv = [sys.executable, "-m", "hermes_cli.main"]
+    reexec_argv += [
         "-p", "default",
         # Preserve the lean serve path so a named-profile `serve` doesn't
         # silently rebuild the UI as `dashboard`.
@@ -1156,6 +1184,7 @@ def _route_named_profile_dashboard(
         (_ssh_owner_nonce, ["--ssh-owner-nonce", _ssh_owner_nonce]),
         (_token_file, ["--ssh-session-token-file", _token_file]),
         (args.no_open, ["--no-open"]),
+        (getattr(args, "external_supervisor", False), ["--external-supervisor"]),
         (getattr(args, "insecure", False), ["--insecure"]),
         (getattr(args, "skip_build", False), ["--skip-build"])):
         if enabled:
@@ -1183,7 +1212,7 @@ def _route_named_profile_dashboard(
         from hermes_cli.cpu_profile import write_cpu_profile
 
         write_cpu_profile()  # exec skips atexit
-        os.execvpe(sys.executable, reexec_argv, env)
+        os.execvpe(reexec_argv[0], reexec_argv, env)
 
 
 def _resolve_dashboard_web_dist(args, _headless_backend: bool) -> None:

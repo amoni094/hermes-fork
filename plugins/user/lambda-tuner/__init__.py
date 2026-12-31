@@ -75,7 +75,7 @@ def _read_hint() -> dict[str, Any] | None:
         hint_path = _hint_path()
         if not hint_path.is_file():
             return None
-        with open(hint_path, encoding="utf-8") as f:
+        with open(hint_path, encoding="utf-8-sig") as f:
             hint = json.load(f)
         if not isinstance(hint, dict):
             return None

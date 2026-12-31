@@ -71,7 +71,18 @@ class TestUnifiedDashboardRouting:
 
             assert len(execs) == 1
             exe, argv, env = execs[0]
-            assert exe == sys.executable
+            # Child must be the hermes launcher, not `python -m` (cwd shadows
+            # the install) and not python-with-launcher-as-argv0 (`-p` is a
+            # CPython flag).
+            from hermes_cli.relaunch import resolve_hermes_bin
+            bin_path = resolve_hermes_bin()
+            if bin_path:
+                assert exe == bin_path
+                assert argv[0] == bin_path
+                assert "-m" not in argv
+            else:
+                assert exe == sys.executable
+                assert argv[:3] == [sys.executable, "-m", "hermes_cli.main"]
 
         # Pinned to the default profile + launching profile preselected.
         assert "-p" in argv and argv[argv.index("-p") + 1] == "default"

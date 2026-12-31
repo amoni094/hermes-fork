@@ -58,6 +58,7 @@ _hermes_root_path = _hermes_root()
 
 import argparse
 import fcntl
+import hashlib
 import json
 import sqlite3
 import sys
@@ -73,6 +74,25 @@ STATE_PATH = _P0['state']
 
 # session -> set of tool names (process-local entropy proxy)
 _SESSION_TOOLS: dict = {}
+# session -> deque of (args_hash, ) for redundant-call detection (window=20)
+_SESSION_CALL_WINDOW: dict = {}
+_REDUNDANT_WINDOW = 20
+
+
+def _canonical_args_hash(tool_name: str, args) -> str:
+    """Stable 8-hex hash of (tool_name, canonical_json(args)) — matches tool_guardrails logic."""
+    try:
+        if args is None:
+            canon = ''
+        elif isinstance(args, (str, bytes)):
+            canon = str(args)
+        else:
+            # Sort keys recursively for stability
+            canon = json.dumps(args, sort_keys=True, default=str, ensure_ascii=False)
+        raw = f"{tool_name}::{canon}"
+        return hashlib.sha256(raw.encode('utf-8', errors='replace')).hexdigest()[:8]
+    except Exception:
+        return 'unknown'
 
 
 def _now() -> str:
@@ -103,7 +123,7 @@ def _ensure_log_table(conn) -> bool:
 
 
 def record_turn(tool_name: str = '', result=None, session_id: str = '', turn_id: str = '',
-                db_path: Path | None = None, jsonl_path: Path | None = None, **kwargs) -> dict | None:
+                args=None, db_path: Path | None = None, jsonl_path: Path | None = None, **kwargs) -> dict | None:
     sid = str(session_id or '')
     tname = str(tool_name or '')
     tools = _SESSION_TOOLS.setdefault(sid, set())
@@ -112,15 +132,49 @@ def record_turn(tool_name: str = '', result=None, session_id: str = '', turn_id:
     n_tools = max(1, len(tools))
     entropy = 1.0 / float(n_tools)
     success = 1.0 if result is not None else 0.0
-    token_estimate = len(str(result)) // 4 if result is not None else 0
+    result_str = str(result) if result is not None else ''
+    token_estimate = len(result_str) // 4
+
+    # args_hash: stable 8-hex fingerprint of (tool_name, args) for SPRT/redundant detection
+    args_hash = _canonical_args_hash(tname, args)
+
+    # redundant: True if this exact (tool_name, args_hash) appeared in the last N calls this session
+    call_window = _SESSION_CALL_WINDOW.setdefault(sid, [])
+    call_key = f"{tname}::{args_hash}"
+    redundant = call_key in call_window
+    # Update window (keep last _REDUNDANT_WINDOW entries)
+    call_window.append(call_key)
+    if len(call_window) > _REDUNDANT_WINDOW:
+        call_window.pop(0)
+
+    # result_len: raw character count of result (not token estimate)
+    result_len = len(result_str)
+
+    # error_class: simple categorization of failures
+    error_class = ''
+    if result is None:
+        error_class = 'null_result'
+    elif isinstance(result, str):
+        low = result.lower()
+        if 'error' in low or 'exception' in low or 'traceback' in low:
+            error_class = 'error_in_output'
+        elif 'timeout' in low:
+            error_class = 'timeout'
+        elif len(result.strip()) == 0:
+            error_class = 'empty_result'
+
     rec = {
         'ts': _now(),
         'session_id': sid,
         'turn_id': str(turn_id or kwargs.get('tool_call_id') or ''),
         'tool_name': tname,
+        'args_hash': args_hash,
         'skill_entropy': float(entropy),
         'success': bool(result is not None),
         'token_estimate': int(token_estimate),
+        'result_len': int(result_len),
+        'redundant': redundant,
+        'error_class': error_class,
     }
     live = _paths()
     _append_jsonl(Path(jsonl_path) if jsonl_path is not None else live['jsonl'], rec)
@@ -154,7 +208,7 @@ def on_post_tool_call(tool_name: str = '', args=None, result=None, session_id: s
                       turn_id: str = '', **kwargs):
     try:
         return record_turn(
-            tool_name=tool_name, result=result, session_id=session_id,
+            tool_name=tool_name, args=args, result=result, session_id=session_id,
             turn_id=turn_id or str(kwargs.get('tool_call_id') or ''), **kwargs
         )
     except Exception:

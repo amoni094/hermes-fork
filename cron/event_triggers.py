@@ -24,7 +24,7 @@ import sqlite3
 import sys
 import tempfile
 from dataclasses import asdict, dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime, timezone
 from pathlib import Path
 from typing import Any, Optional
 
@@ -56,7 +56,7 @@ class EventTrigger:
 
 
 def _now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 def _open_lifecycle(conn: Optional[sqlite3.Connection] = None) -> tuple[sqlite3.Connection, bool]:
@@ -277,7 +277,7 @@ def load_trigger_state(state_path: Optional[os.PathLike] = None) -> list[EventTr
     if not path.is_file():
         return []
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        data = json.loads(path.read_text(encoding="utf-8-sig"))
     except (OSError, json.JSONDecodeError):
         return []
     rows = data.get("triggers") if isinstance(data, dict) else data

@@ -1,0 +1,15 @@
+name: tool-loop-guard
+version: "1.0.0"
+description: >-
+  pre_tool_call soft guard: detect duplicate/circular tool calls in a session
+  window. Never skips. Writes WARN/ALARM jsonl. ISS_GAIN 0.2. Fail-open.
+provides_hooks:
+  - pre_tool_call
+hooks:
+  - pre_tool_call
+settings:
+  enabled: true
+  window: 20
+  flush_every: 10
+  thrash_tool_n: 5
+ISS_GAIN: 0.2

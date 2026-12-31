@@ -10,6 +10,7 @@ export const zhHantChat = {
     placeholderStarting: '正在啟動 Hermes...',
     placeholderReconnecting: '正在重新連線至 Hermes…',
     placeholderFollowUp: '傳送後續訊息',
+    browseAllSessions: '瀏覽所有工作階段…',
     newSessionPlaceholders: [
       '我們要建立什麼？',
       '給 Hermes 一個任務',
@@ -47,6 +48,7 @@ export const zhHantChat = {
     stopDictation: '停止聽寫',
     transcribingDictation: '正在轉寫聽寫',
     voiceControls: '語音',
+    sessionControls: '工作階段控制',
     voiceDictation: '語音聽寫',
     speakReplies: '朗讀回覆',
     stopSpeakingReplies: '停止朗讀回覆',
@@ -360,6 +362,7 @@ export const zhHantChat = {
       branchOffFrom: base => `從 ${base} 建立新分支`,
       switchTo: branch => `切換到 ${branch}`,
       switchFailed: branch => `無法切換到 ${branch}`,
+      branchInFolder: (branch, folder) => `${folder} 中簽出的 ${branch}`,
       worktrees: '工作樹'
     }
   },
@@ -407,13 +410,18 @@ export const zhHantChat = {
 
   desktop: {
     audioReadFailed: '無法讀取錄製的音訊',
+    sessionOpenFailed: '無法開啟此工作階段',
     sessionUnavailable: '工作階段不可用',
+    sessionOwnerConflictTitle: '無法開啟此聊天',
+    sessionOwnerConflictBody:
+      '已開啟另一個具有相同 ID 的聊天。請先關閉它，或在新視窗中開啟此聊天。',
     createSessionFailed: '無法建立新工作階段',
     promptFailed: '提示詞傳送失敗',
     providerCredentialRequired: '傳送第一則訊息前請先新增提供方憑證。',
     emptySlashCommand: '空的斜線指令',
     slashCommandIgnoredTitle: '指令未傳送',
     slashCommandIgnoredBody: '斜線指令不能與附件同時使用。請移除附件或單獨傳送指令。',
+    steerAttachmentsIgnoredBody: '引導訊息無法攜帶附件；請使用 /queue，或在本輪結束後傳送。',
     desktopCommands: '桌面端指令',
     skillCommandsAvailable: count => `${count} 個技能指令可用。`,
     warningLine: message => `警告：${message}`,

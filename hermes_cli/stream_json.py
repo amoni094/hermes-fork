@@ -84,6 +84,21 @@ class StreamJsonEmitter:
                         "output": output if len(output) <= _TOOL_OUTPUT_CAP else output[:_TOOL_OUTPUT_CAP] + "...",
                         "duration_ms": int(float(duration) * 1000), "is_error": bool(kwargs.get("is_error", False))})
 
+    def emit_agent_settled(self, session_id: str = '', turn_id: str = '', subtype: str = 'idle') -> None:
+        """Emit agent_settled when the agent finishes a turn and is idle/waiting.
+
+        Consumers waiting on agent_settled (not result) can pipeline the next
+        message without waiting for the full session to end. Equivalent to the
+        earendil-works/pi RPC agent_settled signal — wait on this, not on result,
+        for multi-turn orchestration.
+        """
+        payload: dict[str, Any] = {"type": "agent_settled", "subtype": subtype or "idle"}
+        if session_id or self._session_id:
+            payload["session_id"] = session_id or self._session_id
+        if turn_id:
+            payload["turn_id"] = turn_id
+        self._emit(payload)
+
     def emit_result(self, result: Any, session_id: str = "", exit_code: int = 0) -> int:
         """Write the terminal ``result`` record (once) and return the process exit code it reports."""
         data = result if isinstance(result, dict) else {"final_response": "" if result is None else str(result)}
@@ -109,3 +124,23 @@ class StreamJsonEmitter:
             sys.stdout.flush()
         except (BrokenPipeError, OSError):
             pass  # consumer closed the pipe — nothing left to report to
+
+
+def emit_agent_settled_to_stdout(session_id: str = '', turn_id: str = '') -> None:
+    """Standalone helper: emit agent_settled JSONL to stdout without a full emitter instance.
+
+    Use in one-shot scripts, test harnesses, or multi-turn shell wrappers that
+    need to signal 'agent is idle, ready for next input' without constructing a
+    full StreamJsonEmitter.
+    """
+    line = json.dumps(
+        {"type": "agent_settled", "subtype": "idle",
+         "session_id": session_id, "turn_id": turn_id,
+         "timestamp": _now_ms()},
+        ensure_ascii=False,
+    )
+    try:
+        sys.stdout.write(line + '\n')
+        sys.stdout.flush()
+    except (BrokenPipeError, OSError):
+        pass

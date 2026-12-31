@@ -99,7 +99,7 @@ _HIGH_RISK_PATH_INDICATORS = (".hermes/hermes-fork/agent/", ".hermes/profiles/",
 _HIGH_RISK_TOOL_NAMES = frozenset({"write_file", "patch", "terminal", "execute_code"})
 
 
-def _governance_pre_check(tool_name: str, args: "Mapping[str, Any]") -> None:
+def _governance_pre_check(tool_name: str, args: Mapping[str, Any]) -> None:
     """Fire-and-forget improvement governance pre-check for HIGH-risk tool calls.
 
     Fail-open: any error (missing script, subprocess failure, rate-limit, etc.)
@@ -112,7 +112,21 @@ def _governance_pre_check(tool_name: str, args: "Mapping[str, Any]") -> None:
         return
 
     # Build a flat string of all arg values for path inspection.
-    arg_text = " ".join(str(v) for v in args.values())
+    # Apply realpath normalisation to each path-like value so that symlinks and
+    # .. traversal sequences (e.g. /tmp/x -> ~/.hermes/profiles/ or
+    # /some/dir/../../.hermes/profiles/) are resolved before the indicator check.
+    resolved_parts = []
+    for v in args.values():
+        s = str(v)
+        resolved_parts.append(s)
+        # Heuristic: resolve path-like tokens (absolute or ~/… or containing .hermes)
+        for token in s.split():
+            if token.startswith(("/", "~", ".")) or ".hermes" in token:
+                try:
+                    resolved_parts.append(os.path.realpath(os.path.expanduser(token)))
+                except Exception:  # health: allow BLE001 S110 -- realpath on untrusted token; best-effort, raw token already appended above; silent skip is intentional
+                    pass
+    arg_text = " ".join(resolved_parts)
     if not any(ind in arg_text for ind in _HIGH_RISK_PATH_INDICATORS):
         return
 
@@ -154,6 +168,7 @@ def _governance_pre_check(tool_name: str, args: "Mapping[str, Any]") -> None:
             capture_output=True,
             text=True,
             timeout=5,
+            check=False,
         )
         if result.returncode != 0:
             print(
@@ -161,7 +176,7 @@ def _governance_pre_check(tool_name: str, args: "Mapping[str, Any]") -> None:
                 f" tool={tool_name!r}: {result.stderr.strip()[:300]} (fail-open, proceeding).",
                 file=sys.stderr,
             )
-    except Exception as exc:  # noqa: BLE001
+    except Exception as exc:
         print(
             f"[governance] WARNING: governance pre-check raised {type(exc).__name__}: {exc}"
             " (fail-open, proceeding).",

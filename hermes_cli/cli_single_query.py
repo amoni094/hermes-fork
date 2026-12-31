@@ -207,6 +207,7 @@ def _run_quiet_single_query(cli, effective_query, emitter=None):
         except KeyboardInterrupt:
             _emit_interrupted_session_end(cli, reason="keyboard_interrupt")
             if emitter is not None:
+                emitter.emit_agent_settled(session_id=cli.session_id or '', subtype='interrupted')
                 exit_single_query(emitter.emit_result({"failed": True, "error": "Interrupted"}, session_id=cli.session_id or "", exit_code=130))
             print(f"\nsession_id: {cli.session_id}", file=sys.stderr)
             exit_single_query(130)
@@ -322,6 +323,9 @@ def _run_quiet_single_query(cli, effective_query, emitter=None):
         print(f"\nsession_id: {cli.session_id}", file=sys.stderr)
 
     if emitter is not None:
+        # S4: agent_settled — signal that the turn is complete and agent is idle.
+        # Consumers in multi-turn orchestration can wait on this instead of result.
+        emitter.emit_agent_settled(session_id=cli.session_id or '')
         _exit_code = emitter.emit_result(result, session_id=cli.session_id or "", exit_code=_exit_code)
     exit_single_query(_exit_code)
 
@@ -411,7 +415,7 @@ def _install_single_query_signal_handlers(cli):
     def _kill_foreground_and_exit(*_):
         # The worker's command runs in its own process group: SIGKILL it or it outlives os._exit.
         with suppress(Exception):
-            from terminal_backends.environment import kill_live_foreground_processes
+            from terminal_backends.environment_foreground import kill_live_foreground_processes
             kill_live_foreground_processes(now=True)
         os._exit(0)
 

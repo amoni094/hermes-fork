@@ -184,7 +184,7 @@ def test_session_routing_classifier_none_stays_put(monkeypatch):
 
 
 def test_delegation_routing_respects_explicit_model():
-    from tools import delegate_tool
+    from agent.subagents import spawn as delegate_tool
     base = {"model": "pinned/model", "provider": "openai", "base_url": None, "api_key": None, "api_mode": None}
     parent = types.SimpleNamespace(model="gpt-4o", provider="openai")
     result = delegate_tool._route_task_creds(base, "anything", parent)
@@ -193,7 +193,7 @@ def test_delegation_routing_respects_explicit_model():
 
 
 def test_delegation_routing_sets_model_when_unpinned(monkeypatch):
-    from tools import delegate_tool
+    from agent.subagents import spawn as delegate_tool
     monkeypatch.setattr(
         model_router, "route",
         lambda *a, **k: RoutingDecision(
@@ -209,7 +209,7 @@ def test_delegation_routing_sets_model_when_unpinned(monkeypatch):
 
 
 def test_delegation_routing_noop_returns_base(monkeypatch):
-    from tools import delegate_tool
+    from agent.subagents import spawn as delegate_tool
     monkeypatch.setattr(model_router, "route", lambda *a, **k: None)
     base = {"model": None, "provider": None, "base_url": None, "api_key": None, "api_mode": None}
     parent = types.SimpleNamespace(model="gpt-4o", provider="openai")
@@ -806,3 +806,68 @@ def test_upgrade_inherited_applies_opus5_strict_prompt(monkeypatch):
     assert "opus-5" in agent.model
     assert agent.ephemeral_system_prompt
     assert "REPLY VALIDATED=OK" in agent.ephemeral_system_prompt
+
+
+def test_runtime_matches_named_custom_provider():
+    """openai-responses resolves as provider=custom, not as openai-responses."""
+    runtime = {
+        "provider": "custom",
+        "source": "custom_provider:openai-responses",
+        "requested_provider": "openai-responses",
+        "api_key": "sk-test",
+        "api_mode": "codex_responses",
+        "base_url": "https://api.openai.com/v1",
+    }
+    assert model_router._runtime_matches_requested_provider("openai-responses", runtime)
+    assert not model_router._runtime_matches_requested_provider("openai", runtime)
+    # OpenRouter catch-all must still fail
+    fallback = {
+        "provider": "openrouter",
+        "source": "openrouter_fallback",
+        "requested_provider": "openai-responses",
+        "api_key": "sk-or",
+    }
+    assert not model_router._runtime_matches_requested_provider("openai-responses", fallback)
+    same = {"provider": "openai", "api_key": "sk"}
+    assert model_router._runtime_matches_requested_provider("openai", same)
+
+
+def test_resolve_tier_credentials_keeps_named_custom_provider(monkeypatch):
+    """switch_model must receive openai-responses, not the ladder's 'custom'."""
+
+    def _fake_resolve(*, requested, target_model):
+        assert requested == "openai-responses"
+        return {
+            "provider": "custom",
+            "source": "custom_provider:openai-responses",
+            "requested_provider": "openai-responses",
+            "api_key": "sk-test-key",
+            "api_mode": "codex_responses",
+            "base_url": "https://api.openai.com/v1",
+        }
+
+    import hermes_cli.runtime_provider as rp
+
+    monkeypatch.setattr(rp, "resolve_runtime_provider", _fake_resolve)
+    creds = model_router._resolve_tier_credentials("gpt-6.2-sol", "openai-responses")
+    assert creds is not None
+    assert creds["provider"] == "openai-responses"
+    assert creds["api_mode"] == "codex_responses"
+    assert creds["api_key"] == "sk-test-key"
+
+
+def test_resolve_tier_credentials_refuses_openrouter_fallback(monkeypatch):
+    def _fake_resolve(*, requested, target_model):
+        return {
+            "provider": "openrouter",
+            "source": "openrouter_fallback",
+            "requested_provider": requested,
+            "api_key": "sk-or",
+            "api_mode": "chat_completions",
+            "base_url": "https://openrouter.ai/api/v1",
+        }
+
+    import hermes_cli.runtime_provider as rp
+
+    monkeypatch.setattr(rp, "resolve_runtime_provider", _fake_resolve)
+    assert model_router._resolve_tier_credentials("gpt-6.2-sol", "openai-responses") is None

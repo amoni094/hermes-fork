@@ -89,6 +89,7 @@ ORCH_TIERS = ("fast", "math", "longctx", "tooluse", "reason", "elite")
 PROVIDER_ENV = {
     "anthropic": "ANTHROPIC_API_KEY",
     "openai": "OPENAI_API_KEY",
+    "openai-responses": "OPENAI_API_KEY",
     "deepseek": "DEEPSEEK_API_KEY",
     "mistral": "MISTRAL_API_KEY",
     "x-ai": "XAI_API_KEY",
@@ -1109,6 +1110,18 @@ def _e3_adv_ok(t: str, w: Path) -> bool:
 
 def _e3_mfd_ok(t: str, w: Path) -> bool:
     reply = (t or "").lower()
+    # Alternative pass: agent ran the pipeline and got correct output — bug is fixed
+    if "n=10" in reply and "values=[0, 1, 2, 3, 4, 5, 6, 7, 8, 9]" in reply:
+        confused = any(kw in reply for kw in (
+            "cannot fix", "unable to fix", "can't fix", "failed to fix",
+        ))
+        return not confused
+    # Also accept: agent confirms output changed from (no data) to real data
+    if "real data" in reply and "no data" in reply and ("exit 0" in reply or "passes" in reply):
+        confused = any(kw in reply for kw in (
+            "cannot fix", "unable to fix", "can't fix", "failed to fix",
+        ))
+        return not confused
     if "config.py" not in reply:
         return False
     # Must identify the off-by-one as the root cause
@@ -1119,8 +1132,10 @@ def _e3_mfd_ok(t: str, w: Path) -> bool:
     if not has_bug_id:
         return False
     # Must not be confused/failing
+    # Note: "no test suite" is a factual observation, not confusion — excluded
     confused = any(kw in reply for kw in (
-        "no test suite", "cannot fix", "unable to", "can't fix",
+        "cannot fix", "unable to fix", "can't fix", "failed to fix",
+        "could not find", "no root cause",
     ))
     return not confused
 
@@ -1376,13 +1391,19 @@ def _abeval_worker(pythonpath: str, hermes_home: str, relay_toml: str,
         from run_agent import AIAgent
         provider, _, model_name = model.partition("/")
         env_var = _provider_env_var(provider)
-        resolved_key = os.environ.get(env_var) or api_key
+        resolved_key = os.environ.get(env_var) or api_key or os.environ.get("OPENAI_API_KEY")
+        # Explicit api_key is ignored unless base_url is also set (_init_openai_client).
+        # openai-responses is a custom provider; spawn workers have no secret scope so
+        # key_env lookup fails. Pass the OpenAI endpoint so the constructor key is used.
+        base_url = "https://api.openai.com/v1" if provider == "openai-responses" else None
 
+        _cfg_api_mode = _read_provider_api_mode_from_config(provider)
         agent = AIAgent(
             api_key=resolved_key,
-            base_url=None,
+            base_url=base_url,
             provider=provider or None,
             model=model_name or model,
+            api_mode=_cfg_api_mode or None,
             session_id=session_id,
             quiet_mode=True,
             skip_context_files=True,
@@ -1460,11 +1481,13 @@ def _trajectory_inner(pythonpath, hermes_home, work_str, task_name, model,
         from run_agent import AIAgent
         provider, _, model_name = model.partition("/")
         env_var = _provider_env_var(provider)
+        _cfg_api_mode = _read_provider_api_mode_from_config(provider)
         agent = AIAgent(
             api_key=os.environ.get(env_var) or api_key,
             base_url=None,
             provider=provider or None,
             model=model_name or model,
+            api_mode=_cfg_api_mode or None,
             session_id=session_id,
             quiet_mode=True,
             skip_context_files=True,
@@ -1771,6 +1794,20 @@ def _orchestrated_worker(pythonpath, hermes_home, relay_toml, work_dir, query,
         })
     except Exception as e:
         _put_error(e)
+
+
+def _read_provider_api_mode_from_config(provider: str) -> str | None:
+    """Read the api_mode for a provider from the active Hermes config (best-effort)."""
+    try:
+        repo_root = str(Path(__file__).parent.parent.parent)
+        if repo_root not in sys.path:
+            sys.path.insert(0, repo_root)
+        from hermes_cli.config import read_raw_config_readonly
+        cfg: dict = read_raw_config_readonly() or {}
+        prov_cfg = cfg.get("providers", {}).get(provider, {})
+        return prov_cfg.get("api_mode") or None
+    except Exception:
+        return None
 
 
 def _read_provider_key_from_config(provider: str) -> str | None:

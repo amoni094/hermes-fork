@@ -1596,7 +1596,8 @@ def main():
     # correctly busts it.
     _tstat = Path(args.transcript).stat()
     tid = hashlib.md5(
-        f"{args.transcript}|mtime={_tstat.st_mtime}|size={_tstat.st_size}|n={args.questions}|cap={args.cap_tokens}|esm={args.exam_sample_msgs}".encode()
+        f"{args.transcript}|mtime={_tstat.st_mtime}|size={_tstat.st_size}|n={args.questions}|cap={args.cap_tokens}|esm={args.exam_sample_msgs}".encode(),
+        usedforsecurity=False,
     ).hexdigest()[:10]
     qcache = Path(args.questions_cache) if args.questions_cache else (out_dir / f"questions-{tid}.json")
     questions = generate_questions(messages, args.questions, qcache,

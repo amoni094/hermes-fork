@@ -203,6 +203,147 @@ def next_generation(current) -> int:
         return 1
 
 
+def _load_exec_locks():
+    """Load fork cron/executions.py by path (avoid clashing with hermes-fork cron)."""
+    import importlib.util
+
+    candidates = [
+        Path(__file__).resolve().parent.parent / "cron" / "executions.py",
+        HERMES_HOME / "cron" / "executions.py",
+    ]
+    for path in candidates:
+        if not path.exists():
+            continue
+        spec = importlib.util.spec_from_file_location("fork_cron_exec_locks", str(path))
+        if spec is None or spec.loader is None:
+            continue
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod
+    return None
+
+
+def ensure_lease_expires_at_column(db_path: Optional[Path] = None) -> bool:
+    """Add lease_expires_at TEXT if missing. Returns True if added."""
+    path = Path(db_path) if db_path else EXECUTIONS_DB
+    if not path.exists():
+        return False
+    conn = sqlite3.connect(str(path), timeout=5.0)
+    try:
+        cols = [r[1] for r in conn.execute("PRAGMA table_info(executions)").fetchall()]
+        if "lease_expires_at" in cols:
+            return False
+        try:
+            conn.execute("ALTER TABLE executions ADD COLUMN lease_expires_at TEXT")
+            conn.commit()
+            return True
+        except sqlite3.OperationalError as exc:
+            if "duplicate column" in str(exc).lower():
+                return False
+            raise
+    finally:
+        conn.close()
+
+
+def is_lock_expired(row_id, db_path: Optional[Path] = None) -> bool:
+    """True if lease_expires_at is NULL or older than datetime('now')."""
+    mod = _load_exec_locks()
+    path = Path(db_path) if db_path else EXECUTIONS_DB
+    if mod is not None:
+        try:
+            return bool(mod.is_lock_expired(row_id, db_path=path))
+        except TypeError:
+            return bool(mod.is_lock_expired(row_id))
+    if not path.exists():
+        return True
+    conn = sqlite3.connect(str(path), timeout=5.0)
+    conn.row_factory = sqlite3.Row
+    try:
+        row = conn.execute(
+            "SELECT CASE WHEN lease_expires_at IS NULL THEN 1 "
+            "WHEN lease_expires_at < datetime('now') THEN 1 ELSE 0 END AS expired "
+            "FROM executions WHERE id = ?",
+            (row_id,),
+        ).fetchone()
+        if row is None:
+            return True
+        return bool(row["expired"])
+    except sqlite3.Error:
+        return True
+    finally:
+        conn.close()
+
+
+def acquire_generation_lock(
+    row_id,
+    expected_generation,
+    lease_seconds: int = 120,
+    db_path: Optional[Path] = None,
+) -> tuple:
+    """Chubby CAS on generation + write lease_expires_at (BEGIN IMMEDIATE).
+
+    If the existing lease is already expired, log a warning but proceed.
+    After UPDATE, read lease_expires_at back to verify it was set.
+
+    Returns (True, new_generation) on success, (False, None) otherwise.
+    """
+    path = Path(db_path) if db_path else EXECUTIONS_DB
+    if not path.exists():
+        logger.warning("executions.db not found at %s", path)
+        return (False, None)
+    ensure_lease_expires_at_column(path)
+    seconds = int(lease_seconds) if lease_seconds and int(lease_seconds) > 0 else 120
+    try:
+        expected = int(expected_generation)
+    except (TypeError, ValueError):
+        return (False, None)
+
+    if is_lock_expired(row_id, db_path=path):
+        logger.warning(
+            "lease already expired for execution id=%s; proceeding with CAS acquire",
+            row_id,
+        )
+
+    conn = sqlite3.connect(str(path), timeout=5.0)
+    conn.row_factory = sqlite3.Row
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        cur = conn.execute(
+            "UPDATE executions SET lease_expires_at = datetime('now', ?), "
+            "generation = generation + 1 "
+            "WHERE id = ? AND generation = ?",
+            (f"+{seconds} seconds", row_id, expected),
+        )
+        if cur.rowcount != 1:
+            conn.rollback()
+            return (False, None)
+        verify = conn.execute(
+            "SELECT generation, lease_expires_at FROM executions WHERE id = ?",
+            (row_id,),
+        ).fetchone()
+        if verify is None or not verify["lease_expires_at"]:
+            conn.rollback()
+            logger.warning("lease_expires_at was not set after CAS for id=%s", row_id)
+            return (False, None)
+        conn.commit()
+        logger.info(
+            "acquired generation lock id=%s generation=%s lease_expires_at=%s",
+            row_id,
+            verify["generation"],
+            verify["lease_expires_at"],
+        )
+        return (True, int(verify["generation"]))
+    except sqlite3.Error as exc:
+        try:
+            conn.rollback()
+        except sqlite3.Error:
+            pass
+        logger.warning("acquire_generation_lock failed: %s", exc)
+        return (False, None)
+    finally:
+        conn.close()
+
+
 def ensure_generation_column() -> bool:
     """Add generation column to executions table if missing. Returns True if added."""
     conn = _get_db_connection()
@@ -370,6 +511,46 @@ def main() -> int:
             pass
         assert next_generation(None) == 1
         assert next_generation(4) == 5
+
+        import tempfile as _tf
+
+        tmp_db = Path(_tf.mkdtemp(prefix="esm-lease-")) / "executions.db"
+        conn = sqlite3.connect(str(tmp_db))
+        conn.execute(
+            """
+            CREATE TABLE executions (
+                id TEXT PRIMARY KEY,
+                job_id TEXT NOT NULL,
+                source TEXT NOT NULL,
+                process_id TEXT NOT NULL,
+                pid INTEGER NOT NULL,
+                status TEXT NOT NULL,
+                claimed_at TEXT NOT NULL,
+                generation INTEGER NOT NULL DEFAULT 0
+            )
+            """
+        )
+        conn.execute(
+            "INSERT INTO executions (id, job_id, source, process_id, pid, status, claimed_at, generation) "
+            "VALUES ('r1', 'job-x', 'test', 'p', 1, 'running', datetime('now'), 2)"
+        )
+        conn.commit()
+        conn.close()
+        assert ensure_lease_expires_at_column(tmp_db) is True
+        assert is_lock_expired("r1", db_path=tmp_db) is True  # NULL lease
+        ok, new_gen = acquire_generation_lock("r1", 2, lease_seconds=120, db_path=tmp_db)
+        assert ok is True and new_gen == 3, (ok, new_gen)
+        assert is_lock_expired("r1", db_path=tmp_db) is False
+        # stale generation CAS fails
+        ok2, gen2 = acquire_generation_lock("r1", 2, lease_seconds=120, db_path=tmp_db)
+        assert ok2 is False and gen2 is None
+        conn = sqlite3.connect(str(tmp_db))
+        lease_val = conn.execute(
+            "SELECT lease_expires_at FROM executions WHERE id='r1'"
+        ).fetchone()[0]
+        conn.close()
+        assert lease_val, "lease_expires_at must be set after acquire"
+
         print("self-test OK: all statechart assertions passed")
         return 0
 

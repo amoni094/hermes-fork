@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # Prune stale Hermes sessions and reclaim DB space
 # Cron sessions: 2-day retention (they accumulate hourly)
 #   NOTE: LLM-driven cron jobs are stored as source=unknown, not source=cron.

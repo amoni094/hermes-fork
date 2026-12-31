@@ -138,7 +138,7 @@ def is_lock_live(execution_id: str) -> bool:
     if not path.is_file():
         return False
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        data = json.loads(path.read_text(encoding="utf-8-sig"))
         pid = int(data["pid"])
     except (OSError, ValueError, KeyError, TypeError, json.JSONDecodeError):
         return False
@@ -168,7 +168,7 @@ def reap_stale_locks() -> list[str]:
         execution_id = path.stem
         expired = False
         try:
-            data = json.loads(path.read_text(encoding="utf-8"))
+            data = json.loads(path.read_text(encoding="utf-8-sig"))
             execution_id = str(data.get("execution_id") or execution_id)
             exp = data.get("expires_at")
             if exp:
@@ -472,8 +472,9 @@ def create_execution(
              _process_start_time(pid), now, canonical_instant(scheduled_instant)),
         )
         record = _fetch(conn, execution_id)
+    assert record is not None
     _emit_execution_state(record)
-    return record  # type: ignore[return-value]
+    return record
 
 
 def set_execution_occurrence(execution_id: str, instant: Optional[str]) -> None:

@@ -1,0 +1,16 @@
+name: wrong-turn-gate
+version: "1.0.0"
+description: >
+  pre_llm_call: reads cache/wrong-turn-advisor.json (written by wrong-turn-advisor
+  cron every 5m) and injects a spinning/wrong-turn hint for warn/alarm levels.
+  Closes the feedback loop: advisor cron → advisory JSON → LLM hint injection.
+  ISS_GAIN=0.25. Fail-open. 5-minute cooldown per session to avoid alert fatigue.
+provides_hooks:
+  - pre_llm_call
+hooks:
+  - pre_llm_call
+settings:
+  enabled: true
+  advisory_max_age_seconds: 600
+  inject_cooldown_seconds: 300
+  iss_gain: 0.25

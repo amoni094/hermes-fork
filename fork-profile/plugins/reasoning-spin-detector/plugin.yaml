@@ -1,0 +1,16 @@
+name: reasoning-spin-detector
+version: "1.0.0"
+description: >-
+  post_tool_call observer: detect period-2/3 tool-sequence cycles and
+  Erdos-Szekeres runs. Writes spinning-detector.jsonl + spinning-alarm.json.
+  ISS_GAIN 0.2. Fail-open.
+provides_hooks:
+  - post_tool_call
+hooks:
+  - post_tool_call
+settings:
+  enabled: true
+  seq_max: 30
+  k_min: 6
+  k_max: 12
+ISS_GAIN: 0.2

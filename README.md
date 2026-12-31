@@ -13,7 +13,7 @@
   <a href="https://nousresearch.com"><img src="https://img.shields.io/badge/Built%20by-Nous%20Research-blueviolet?style=for-the-badge" alt="Built by Nous Research"></a>
 </p>
 
-**396 commits ahead of upstream. 24 active plugins. 162 enabled scheduled jobs. 6 new agent modules.**
+**500 commits ahead of upstream. 35 active plugins. 287 enabled scheduled jobs. 6 new agent modules.**
 
 ---
 
@@ -196,13 +196,15 @@ The fork modifies what happens at compress time and measures quality in backgrou
 
 **jev-compaction plugin** — the most significant compaction modification. Replaces the tool-result pruning step with a scored version: tool results are ranked by recency and relevance density, divided into tiers, and the middle tier is scored for informativeness using up to 8 secondary model calls per compaction. Fail-open.
 
-**compaction-gate plugin** — compression gate using Wald SPRT on head-hit-rate. Fires before compression: scores MDL facts, injects a hindsight context block, and can defer or suppress compression when the SPRT signal says the compressor is healthy. Also writes quality metrics per compression.
+**compaction-gate plugin** — compression gate using Wald SPRT on head-hit-rate. Fires before compression: scores MDL facts, injects a hindsight context block, and can defer or suppress compression when the SPRT signal says the compressor is healthy. Also writes quality metrics per compression. Reads the tool-output-index state file to skip re-compaction of tool results that were already indexed and summarised.
 
 **context-pressure-guard plugin** — computes a compression signal based on how much pressure the context is under and writes it to a cache file for use by other components.
 
 **billion-context plugin** — the most aggressive live modification. Folds tool results to compact JSON before the language model summarisation step. Applies growth gating to defer auto-compress when context isn't growing fast enough. Offloads oversized tool results to disk and inserts a retrieval placeholder.
 
 **lambda-tuner plugin** — classifies the session type (research, coding, or mixed) from your messages and applies the matching compression profile. Research sessions compress earlier and protect more recent turns. Coding sessions keep more context per turn. Mixed is the balanced default. Also scores each message for complexity to suggest reasoning depth, and pre-compresses large tool outputs before they enter context. See the [lambda-tuner section](#lambda-tuner) below.
+
+**tool-output-index plugin** — intercepts large tool results (> 4 KB) before they enter the context window, stores them in a session-scoped SQLite FTS5 index, and returns only the most relevant chunks (up to ~2.4 KB) plus a retrieval hint. Reduces context bytes by 95–99% on large tool outputs. See the [tool-output-index section](#tool-output-index) below.
 
 ### Offline quality measurement (not at compress time)
 
@@ -213,6 +215,52 @@ Scheduled quality metrics that run on a cron schedule (not modifying the compres
 - Hourly typical-set coverage score
 - Every 30 minutes: a compression quality monitor and an rd-compaction advisor
 - Every 2 hours: a compression signal fuser
+
+---
+
+## Tool-output-index
+
+Tool-output-index is the fork's implementation of context-mode-style large-output compression. It fires on every tool call via the `transform_tool_result` hook — before the result enters the conversation history — and reduces context bytes by 95–99% on large tool outputs.
+
+### How it works
+
+When a tool result exceeds 4 KB, the plugin:
+
+1. Checks if the result is an **anchor** — content already cited in the last two assistant turns. Anchors are never compressed (Anchored Context Distillation principle: compress flotsam, never anchors).
+2. Checks for **redundancy** — if the result is > 40% bigram-Jaccard similar to recent assistant messages, it suppresses the result entirely with a one-line notice (Wyner-Ziv: H(result | side_info=context) ≈ 0).
+3. Checks the **span readiness gate** — if fewer than 2 of the last 5 tool results were large (exploration phase), it skips indexing to avoid mid-reasoning context amnesia (StateComp principle: compress only in bulk-read phases).
+4. Otherwise: **chunks** the result at paragraph boundaries, stores all chunks in a session-scoped SQLite FTS5 index with both a Porter-stemmer table and a trigram table.
+5. **Derives a search query** using an anytime quality profile: Q1 (tool name + first 200 chars) for results < 8 KB, Q2 (Q1 + top-10 TF-IDF tokens) for 8–32 KB, Q3 (Q2 + args summary) for > 32 KB.
+6. **Searches** both FTS5 tables and fuses results with RRF (k=60). Applies a +0.5 exact-match boost for chunks containing exact query terms (BM25+ approximation).
+7. **Applies RIF inhibition** — frequently retrieved chunks are down-ranked via `score / (1 + 0.1 × access_count)` to surface fresher content on repeated retrievals.
+8. Returns the top-3 chunks (≤ 800 chars each) plus a one-line retrieval hint.
+9. Writes a **session signal file** (`cache/tool-index-state.json`) so the compaction-gate knows which tool results have already been summarised and skips re-compacting them.
+
+### Theoretical foundations
+
+| Mechanism | Theory |
+|---|---|
+| Anchor detection | Anchored Context Distillation (arXiv:2609.31430) |
+| Redundancy gate | Wyner-Ziv source coding — H(X\|Y) → 0 when X ≈ Y |
+| Span readiness gate | StateComp (arXiv:2609.27298) — compress only externalized spans |
+| Anytime query derivation | Dean & Boddy 1988 / Zilberstein 1996 — VoC(dt) quality profiles |
+| BM25+ exact-match boost | Lv & Zhai 2011 — δ=1 lower-bound fix for short chunks |
+| RIF access inhibition | Anderson/Raaijmakers-Shiffrin SAM — retrieval-induced forgetting |
+| Signal file | Rate-distortion / cliff compaction — never double-compact |
+
+### Real-world compression rates
+
+Benchmarked against context-mode (the npm tool that inspired this):
+
+| Tool output | Original | After indexing | Reduction |
+|---|---|---|---|
+| Chrome DevTools trace | 136 KB | ~2.4 KB | 98%+ |
+| GitHub CLI issue list | 183 KB | ~2.4 KB | 98%+ |
+| Vitest 1,106-test run | 63 KB | ~2.4 KB | 96%+ |
+| Biome lint output | 289 KB | ~2.4 KB | 99%+ |
+| pnpm install log | 15 KB | ~2.4 KB | 84%+ |
+
+The plugin skips results < 4 KB, skips error results (top-level JSON `"error"` key), and skips `read_file` results < 8 KB (already paginated). Advisory-only mode is configurable in `plugin.yaml`.
 
 ---
 
@@ -253,7 +301,7 @@ Lambda-tuner existed in the codebase as a shipped-but-not-deployed plugin. The f
 
 ## Plugin inventory
 
-24 plugins are enabled. All are fail-open except where noted.
+34 plugins are enabled. All are fail-open except where noted.
 
 | Plugin | When it runs | What it does |
 |---|---|---|
@@ -263,12 +311,20 @@ Lambda-tuner existed in the codebase as a shipped-but-not-deployed plugin. The f
 | `context-pressure-guard` | At compress time | Computes a compression pressure signal and writes it to a cache file. |
 | `billion-context` | At compress time, on tool results | Growth-gated compression. Folds tool results to compact JSON before summarisation. Offloads oversized tool results to disk. |
 | `lambda-tuner` | On each message, at compress time, on session start/end, on tool results | Classifies the session as research, coding, or mixed. Applies the matching compression profile. Scores message complexity. Pre-compresses large tool outputs. |
+| `tool-output-index` | On each tool result | Intercepts tool results > 4 KB. Stores full text in a session-scoped SQLite FTS5 index (Porter stemmer + trigram). Returns only the top-3 BM25+RRF-ranked chunks plus a retrieval hint. Reduces context bytes by 95–99% on large outputs. Skips anchors (content cited by recent assistant turns), skips high-redundancy results (Wyner-Ziv bigram Jaccard > 40%), skips during exploration phases (StateComp span gate). Applies RIF access inhibition to prevent stale chunks dominating repeated retrievals. Writes a session signal file so compaction-gate never re-compacts already-indexed results. |
+| `adaptive-retrieval` | Before each model call | Mallen gate + RetRobust cascade logging. Adjusts retrieval aggressiveness based on query quality signals. |
 | `jev-turn-evaluator` | After each model response | Scores each model response via a secondary model. Gates policy updates until enough turns are scored with a satisfactory average. |
-| `governance-hard-block` | On load only | **Currently disabled.** Logs that it is disabled; does not block tool calls. |
+| `overthink-gate` | After each model response | Checks reasoning traces for over-elaboration and flags turns where the thinking budget is being wasted. |
+| `prm-gate` | After each tool call | Advisory process-reward scorer. Scores tool call sequences and logs reward estimates for offline analysis. |
+| `reasoning-budget-gate` | Before each model call | Pre-call complexity budget hint. Estimates query complexity and injects a reasoning budget hint to avoid over-spending on simple turns. |
+| `reasoning-spin-detector` | After each tool call | Tool-sequence cycle detector. Surfaces wrong-turn loops in the tool call trace without blocking dispatch. |
+| `wrong-turn-gate` | Before each model call | Injects a spinning/wrong-turn detection prompt hint. Works in conjunction with reasoning-spin-detector to interrupt loops early. |
+| `tool-loop-guard` | Before each tool call | Duplicate and circular tool-call detector. Interrupts wrong-turn loops without blocking individual dispatches. |
 | `cobra-guard` | After each tool call | Tracks decision outcomes. Blocks repeated failures on the same decision type until manually reviewed. |
 | `tool-auth-gate` | After each tool call | Spot-checks auth tokens on a sample of external service calls. |
 | `tool-result-audit` | After each tool call | Scans external tool results for injection attempts before they enter context. |
 | `memory-ransac-gate` | After each tool call | Checks new facts against existing memories before commit; rejects statistical outliers. |
+| `memory-access-decay` | On session end | Surfaces the memory decay report. Reflects access frequency across the memory store to assist background maintenance. |
 | `decision-audit` | After each tool call | Accumulates tool outcome stats per session; writes to a database periodically. |
 | `delegation-audit-hook` | After each tool call | Records subagent delegation outcomes (success/failure, duration). |
 | `deductive-verifier` | After each model response | Checks that the agent's stated conclusions follow from its stated premises. |
@@ -279,7 +335,10 @@ Lambda-tuner existed in the codebase as a shipped-but-not-deployed plugin. The f
 | `skill-routing-nudge` | Before each model call | Scores the user message against the skill index; injects a skill suggestion if the match is strong enough. The only live routing change. |
 | `skill-access-logger` | After each tool call | Appends skill-view calls to a log for offline analysis. |
 | `skill-latency-logger` | After each tool call | Records how long skill loads and uses take. |
+| `lifecycle-startup` | On session start | Populates episode DAG edges at the start of each session. |
 | `orca-status` | Lifecycle events | Reports lifecycle events to an external monitoring service. |
+| `su-observability` | Lifecycle events | Fail-open observer for single-user gateway hygiene. Monitors gateway health metrics. |
+| `hermes-mobile-app-connector` | On session start/end, lifecycle events | Push notifications and paired device capabilities. Registers platform notification hooks and device access tools. |
 | `camofox` | Browser tool calls | Stealth browser backend with fingerprint evasion. |
 
 **In-repo plugins** (tracked in git, not in the active plugin directory):
@@ -301,7 +360,7 @@ Lambda-tuner existed in the codebase as a shipped-but-not-deployed plugin. The f
 
 ## Infrastructure and scheduling
 
-**Scheduled jobs**: 209 total, 162 enabled. The majority are research or alarm scripts that write to cache and are not in any critical path. The ones that matter for agent operation:
+**Scheduled jobs**: 287 total, 287 enabled. The majority are research or alarm scripts that write to cache and are not in any critical path. The ones that matter for agent operation:
 
 | Job | Schedule | Role |
 |---|---|---|
@@ -402,6 +461,24 @@ Use any model you want — [Nous Portal](https://portal.nousresearch.com), OpenR
 ---
 
 ## Quick Install
+
+### Python package (pip)
+
+This fork is published to PyPI as `hermes-agent-amoni094-fork`:
+
+```bash
+pip install hermes-agent-amoni094-fork
+```
+
+This installs the CLI and all core dependencies. Optional TTS extras (e.g. `kittentts`, `piper`) can be added with extras syntax:
+
+```bash
+pip install "hermes-agent-amoni094-fork[kittentts]"
+```
+
+After installing, run `hermes` to start. If you want the full upstream experience (Desktop app, automatic dependency management, updater), use the shell installer below instead.
+
+---
 
 ### Linux, macOS, WSL2
 

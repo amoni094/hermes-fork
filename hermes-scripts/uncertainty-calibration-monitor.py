@@ -27,7 +27,7 @@ import argparse
 import hashlib
 import json
 import sqlite3
-from datetime import datetime, timezone, UTC
+from datetime import datetime, UTC
 from pathlib import Path
 import sys
 
@@ -42,7 +42,12 @@ ALARM_PATH = HOME / ".hermes/cache/calibration-alarm.json"
 # ── DB setup ───────────────────────────────────────────────────────────────────
 
 def get_db() -> sqlite3.Connection:
-    CALIBRATION_DB.parent.mkdir(parents=True, exist_ok=True)
+    parent = CALIBRATION_DB.parent
+    try:
+        parent.mkdir(parents=True, exist_ok=True)
+    except PermissionError:
+        if not parent.is_dir():
+            raise
     conn = sqlite3.connect(str(CALIBRATION_DB))
     conn.execute("""
         CREATE TABLE IF NOT EXISTS skill_calibration (
