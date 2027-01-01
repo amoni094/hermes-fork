@@ -2130,6 +2130,28 @@ def _prepare_job_prompt(
     """Run every pre-agent gate and build the prompt. Returns ``(early_result, prompt)``: an early
     result short-circuits ``run_job`` (no_agent job, empty payload, monitor gate, wake gate,
     injection block, empty prompt); otherwise ``prompt`` is set."""
+    # Laptop cron governor: skip jobs listed in a fresh governor-suppressed.json.
+    # Fail-open — a missing/stale/unreadable file never blocks execution.
+    try:
+        from cron.governor_suppression import suppression_reason as _gov_reason_fn
+        _gov_reason = _gov_reason_fn(job.get("id") or job_id, home=_get_hermes_home())
+    except Exception:
+        logger.debug("governor suppression check failed (fail-open)", exc_info=True)
+        _gov_reason = None
+    if _gov_reason:
+        logger.info(
+            "Job '%s' (ID: %s): skipped by laptop cron governor (%s)",
+            job_name, job_id, _gov_reason,
+        )
+        note_cron_skipped(job)
+        _gov_doc = (
+            f"# Cron Job: {job_name}\n\n"
+            f"**Job ID:** {job_id}\n"
+            f"**Run Time:** {_hermes_now().strftime('%Y-%m-%d %H:%M:%S')}\n\n"
+            f"Skipped by laptop cron governor ({_gov_reason}).\n"
+        )
+        return (True, _gov_doc, SILENT_MARKER, None), None
+
     # Fail closed on a corrupt config.yaml: defaults would let auto-detection bill a provider the
     # user never chose. no_agent jobs are exempt. Escape hatch: HERMES_IGNORE_USER_CONFIG=1.
     if not job.get("no_agent"):
