@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Laptop cron governor: battery + loadavg + measured WCET skip gate.
+"""Laptop cron governor: daily run budgets, battery, load and measured WCET.
 
 Single-user Fedora laptop. Fail-open everywhere.
-  --run     write cache/laptop-cron-policy.json
-  --check SCRIPT   exit 0 = run, 75 = skip this fire (wrapper treats as ok)
+  [--run]  publish cache/governor-suppressed.json and laptop-cron-policy.json
+  --check SCRIPT   legacy wrapper check for battery/load only (0 = run, 75 = skip)
   --self-test
 
 Policy (Liu-Layland C_i = p95 from cron-measured-utilisation.json):
@@ -15,6 +15,8 @@ Policy (Liu-Layland C_i = p95 from cron-measured-utilisation.json):
   battery 10-20:              skip p95 > 8s
   battery < 10:               skip all except never_skip
 Unknown C_i => run (fail-open). Missing sysfs => run.
+An optional non-negative max_daily_runs takes precedence over battery/load.
+The governor publishes recommendations; it does not rewrite jobs.json.
 """
 from __future__ import annotations
 
@@ -23,7 +25,7 @@ import fcntl
 import json
 import os
 import sys
-from datetime import datetime, timezone, UTC
+from datetime import UTC, datetime
 from pathlib import Path
 
 SKIP_EXIT = 75
@@ -69,18 +71,19 @@ def _now() -> str:
     return datetime.now(UTC).isoformat()
 
 
-def _atomic_write(path: Path, obj) -> None:
+def _replace_json(path: Path, obj: dict) -> None:
+    """Replace a cache file while holding its sibling .lock."""
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(obj, indent=2) + "\n", encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def _atomic_write(path: Path, obj: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     lock = path.with_suffix(path.suffix + ".lock")
-    tmp = path.with_name(path.name + ".tmp")
-    payload = json.dumps(obj, indent=2) + "\n"
-    with open(str(lock), "a", encoding="utf-8") as lf:
-        fcntl.flock(lf.fileno(), fcntl.LOCK_EX)
-        try:
-            tmp.write_text(payload, encoding="utf-8")
-            os.replace(str(tmp), str(path))
-        finally:
-            fcntl.flock(lf.fileno(), fcntl.LOCK_UN)
+    with lock.open("a", encoding="utf-8") as lf:
+        fcntl.flock(lf, fcntl.LOCK_EX)
+        _replace_json(path, obj)
 
 
 def _read_sysfs(path: Path) -> str | None:
@@ -218,7 +221,7 @@ def decide_skip(script: str, limit: float | None, wcet: dict) -> tuple[bool, str
     return False, "under_limit"
 
 
-# Scheduler never calls --check. Gate only these deferrable monitors via jobs.json.
+# Limit battery/load recommendations to the existing list of deferrable monitors.
 DEFERABLE = frozenset({
     "prompt-cache-hit-monitor.py",
     "compression-quality-monitor.py",
@@ -237,62 +240,93 @@ DEFERABLE = frozenset({
     "llm-autoscaler.py",
     "memory-bottleneck-monitor.py",
 })
-PAUSED_REASON = "laptop-cron-governor"
 
 
-def apply_job_gates(root: Path, limit: float | None, wcet: dict) -> dict:
-    """Pause/unpause DEFERABLE jobs. Fail-open. Does not touch unrelated jobs."""
-    summary: dict = {"paused": [], "unpaused": [], "error": None}
-    jobs_path = root / "cron" / "jobs.json"
-    if not jobs_path.is_file():
-        summary["error"] = "jobs.json missing"
-        return summary
+def _count(value: object) -> int:
+    return value if type(value) is int and value >= 0 else 0
+
+
+def _read_object(path: Path) -> dict:
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        raise ValueError(f"{path.name} must contain a JSON object")
+    return data
+
+
+def _budget_gates(path: Path, jobs: dict, today: str) -> dict:
+    """Read producer-owned run counts and record each over-budget evaluation."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    lock = path.with_suffix(path.suffix + ".lock")
+    with lock.open("a", encoding="utf-8") as lf:
+        # Lock the full read/modify/write, not just the rename. Run-count writers
+        # must use the same lock so our skip updates don't replace newer counts.
+        fcntl.flock(lf, fcntl.LOCK_EX)
+        try:
+            ledger = _read_object(path)
+        except FileNotFoundError:
+            ledger = {}
+        if ledger.get("date") != today:
+            ledger.update(date=today, runs={}, skipped={})
+        runs = ledger.setdefault("runs", {})
+        skipped = ledger.setdefault("skipped", {})
+        if not isinstance(runs, dict) or not isinstance(skipped, dict):
+            raise ValueError("cron-run-ledger.json: runs and skipped must be objects")
+
+        reasons = {}
+        for jid, job in jobs.items():
+            cap = job.get("max_daily_runs")
+            if type(cap) is not int or cap < 0 or _count(runs.get(jid)) < cap:
+                continue
+            reasons[jid] = "budget_exceeded"
+            entry = skipped.get(jid)
+            entry = dict(entry) if isinstance(entry, dict) else {}
+            entry.update(reason="budget_exceeded", count=_count(entry.get("count")) + 1)
+            skipped[jid] = entry
+
+        _replace_json(path, ledger)
+    return reasons
+
+
+def apply_job_gates(root: Path, power: dict, load: dict, wcet: dict) -> dict:
+    """Publish job ID suppressions without changing the cron job store."""
+    errors = []
+    jobs = {}
     try:
-        lock = jobs_path.with_name("jobs.json.lock")
-        with open(str(lock), "a", encoding="utf-8") as lf:
-            fcntl.flock(lf.fileno(), fcntl.LOCK_EX)
-            try:
-                data = json.loads(jobs_path.read_text(encoding="utf-8"))
-                jobs = data.get("jobs") if isinstance(data, dict) else None
-                if not isinstance(jobs, list):
-                    summary["error"] = "jobs not list"
-                    return summary
-                changed = False
-                for job in jobs:
-                    if not isinstance(job, dict):
-                        continue
-                    script = str(job.get("script") or "")
-                    base = Path(script).name
-                    if base not in DEFERABLE:
-                        continue
-                    skip, _reason = decide_skip(script, limit, wcet)
-                    jid = str(job.get("id") or base)
-                    if skip:
-                        if job.get("enabled") is False and job.get("paused_reason") != PAUSED_REASON:
-                            continue
-                        if job.get("enabled") is False and job.get("paused_reason") == PAUSED_REASON:
-                            continue
-                        job["enabled"] = False
-                        job["state"] = "paused"
-                        job["paused_reason"] = PAUSED_REASON
-                        summary["paused"].append(jid)
-                        changed = True
-                    elif job.get("paused_reason") == PAUSED_REASON:
-                        job["enabled"] = True
-                        job["state"] = "scheduled"
-                        job.pop("paused_reason", None)
-                        summary["unpaused"].append(jid)
-                        changed = True
-                if changed:
-                    tmp = jobs_path.with_name("jobs.json.tmp")
-                    tmp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
-                    os.replace(str(tmp), str(jobs_path))
-            finally:
-                fcntl.flock(lf.fileno(), fcntl.LOCK_UN)
-        return summary
-    except Exception as exc:
-        summary["error"] = str(exc)
-        return summary
+        records = _read_object(root / "cron" / "jobs.json").get("jobs")
+        if not isinstance(records, list):
+            raise ValueError("jobs.json: jobs must be a list")
+        jobs = {
+            job["id"]: job for job in records
+            if isinstance(job, dict) and isinstance(job.get("id"), str)
+            and job["id"] and job.get("enabled") is not False
+        }
+    except (OSError, ValueError) as exc:
+        errors.append(str(exc))
+
+    cache = root / "cache"
+    now = datetime.now().astimezone()
+    try:
+        reasons = _budget_gates(cache / "cron-run-ledger.json", jobs, now.date().isoformat())
+    except (OSError, ValueError) as exc:
+        reasons = {}
+        errors.append(str(exc))
+
+    battery_limit = max_job_seconds(power, {})
+    load_limit = max_job_seconds({}, load)
+    for jid, job in jobs.items():
+        if jid in reasons:
+            continue
+        script = str(job.get("script") or "")
+        if Path(script).name not in DEFERABLE:
+            continue
+        if decide_skip(script, battery_limit, wcet)[0]:
+            reasons[jid] = "battery_low"
+        elif decide_skip(script, load_limit, wcet)[0]:
+            reasons[jid] = "load_high"
+
+    result = {"ts": now.isoformat(), "suppressed": sorted(reasons), "reasons": reasons}
+    _atomic_write(cache / "governor-suppressed.json", result)
+    return {**result, "error": "; ".join(errors) or None}
 
 
 def build_policy(power: dict, load: dict, wcet: dict) -> dict:
@@ -328,7 +362,7 @@ def run(root: Path | None = None) -> dict:
     load = read_load()
     wcet = load_wcet(root / "cache" / "cron-measured-utilisation.json")
     policy = build_policy(power, load, wcet)
-    policy["gates"] = apply_job_gates(root, policy.get("max_job_seconds"), wcet)
+    policy["gates"] = apply_job_gates(root, power, load, wcet)
     _atomic_write(root / "cache" / "laptop-cron-policy.json", policy)
     return policy
 
@@ -403,58 +437,52 @@ def _self_test() -> int:
     )
     assert lim == 20.0, lim
 
-    import shutil
-    import tempfile
+    from tempfile import TemporaryDirectory
 
-    td = Path(tempfile.mkdtemp(prefix="lcg-"))
-    try:
-        (td / "cron").mkdir()
-        payload = {
-            "jobs": [
-                {
-                    "id": "a",
-                    "script": "/x/prompt-cache-hit-monitor.py",
-                    "enabled": True,
-                    "state": "scheduled",
-                },
-                {
-                    "id": "b",
-                    "script": "/x/laptop-cron-governor.py",
-                    "enabled": True,
-                    "state": "scheduled",
-                },
-                {
-                    "id": "c",
-                    "script": "/x/other.py",
-                    "enabled": True,
-                    "state": "scheduled",
-                },
-            ]
+    with TemporaryDirectory(prefix="lcg-") as temp_dir:
+        root = Path(temp_dir)
+        jobs_path = root / "cron" / "jobs.json"
+        ledger_path = root / "cache" / "cron-run-ledger.json"
+        output_path = root / "cache" / "governor-suppressed.json"
+        jobs = {"jobs": [
+            {"id": "over", "script": "/x/prompt-cache-hit-monitor.py", "max_daily_runs": 2},
+            {"id": "under", "script": "/x/other.py", "max_daily_runs": 2},
+        ]}
+        today = datetime.now().astimezone().date().isoformat()
+        runs = {"over": 2, "under": 1}
+        _atomic_write(jobs_path, jobs)
+        _atomic_write(ledger_path, {"date": today, "runs": runs, "producer_meta": "keep"})
+        original_jobs = jobs_path.read_bytes()
+
+        assert apply_job_gates(root, {}, {}, {})["error"] is None
+        output = _read_object(output_path)
+        assert output["suppressed"] == ["over"], output
+        assert output["reasons"] == {"over": "budget_exceeded"}, output
+        ledger = _read_object(ledger_path)
+        assert ledger["runs"] == runs and ledger["producer_meta"] == "keep", ledger
+        assert ledger["skipped"] == {"over": {"reason": "budget_exceeded", "count": 1}}, ledger
+        assert jobs_path.read_bytes() == original_jobs
+
+        wcet = {"prompt-cache-hit-monitor.py": 70}
+        power = {"on_battery": True, "capacity": 5}
+        load = {"nproc": 1, "load1": 3}
+        assert apply_job_gates(root, power, load, wcet)["reasons"] == {"over": "budget_exceeded"}
+        assert _read_object(ledger_path)["skipped"]["over"]["count"] == 2
+
+        _atomic_write(ledger_path, {**ledger, "date": "2000-01-01"})
+        assert apply_job_gates(root, power, {}, wcet)["reasons"] == {"over": "battery_low"}
+        assert _read_object(ledger_path) == {
+            "date": today, "runs": {}, "skipped": {}, "producer_meta": "keep",
         }
-        (td / "cron" / "jobs.json").write_text(json.dumps(payload), encoding="utf-8")
-        g = apply_job_gates(td, 0.0, {})
-        assert g.get("error") is None, g
-        data = json.loads((td / "cron" / "jobs.json").read_text(encoding="utf-8"))
-        by = {j["id"]: j for j in data["jobs"]}
-        assert by["a"]["enabled"] is False
-        assert by["a"]["paused_reason"] == PAUSED_REASON
-        assert by["b"]["enabled"] is True
-        assert by["c"]["enabled"] is True
-        g2 = apply_job_gates(td, None, {})
-        assert g2.get("error") is None, g2
-        data = json.loads((td / "cron" / "jobs.json").read_text(encoding="utf-8"))
-        by = {j["id"]: j for j in data["jobs"]}
-        assert by["a"]["enabled"] is True
-        assert "paused_reason" not in by["a"]
-    finally:
-        shutil.rmtree(td, ignore_errors=True)
+        assert apply_job_gates(root, {}, load, wcet)["reasons"] == {"over": "load_high"}
+        assert apply_job_gates(root, {}, {}, wcet)["suppressed"] == []
 
     print(json.dumps({"status": "ok", "self_test": True}))
     return 0
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="Laptop battery/load cron governor")
+    ap = argparse.ArgumentParser(description="Laptop battery/load and run-budget cron governor")
     ap.add_argument("--self-test", action="store_true")
     ap.add_argument("--run", action="store_true")
     ap.add_argument("--check", metavar="SCRIPT", default="")
@@ -473,13 +501,13 @@ def main() -> int:
             k: policy.get(k)
             for k in (
                 "status", "on_battery", "capacity", "ac_online",
-                "load1", "nproc", "max_job_seconds", "n_wcet",
+                "load1", "nproc", "max_job_seconds", "n_wcet", "gates",
             )
         }, indent=2))
         return 0
     except Exception as exc:
         print(json.dumps({"status": "error", "reason": str(exc)}))
-        return 0
+        return 1
 
 
 if __name__ == "__main__":

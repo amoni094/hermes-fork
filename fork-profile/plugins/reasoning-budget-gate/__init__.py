@@ -50,6 +50,17 @@ _FCOT_PREFIX = (
     "then reason only over those facts."
 )
 
+# Tool-call turns: FR-CoT hard cap (arXiv:2604.02155). d=16 tokens, 2-phase protocol.
+_TOOL_COT_HINT = (
+    "For this tool call: keep reasoning to 16 tokens max (d=16 optimum, "
+    "arXiv:2604.02155). Format: 'Function: [name] / Key args: [k=v]' then call."
+)
+
+_TOOL_PHRASES = ("tool_call", "function_call", "call the", "use the")
+_TOOL_WORDS = (
+    "search", "read", "write", "fetch", "execute", "run", "create", "update", "list",
+)
+
 _TIMEOUT = CLASSIFY_TIMEOUT_CAP
 _CACHE: dict[str, dict[str, Any]] = {}
 _LAST_FP: dict[str, str] = {}
@@ -119,6 +130,52 @@ def _norm_level(val: Any) -> str:
     if s in {"3", "L3"}:
         return "L3"
     return ""
+
+
+def _is_tool_call_turn(user_message: str, kwargs: dict) -> bool:
+    """True if this turn is a tool-call turn. Fail-open (False on any exception)."""
+    try:
+        tools = kwargs.get("tools") if isinstance(kwargs, dict) else None
+        if tools is not None and len(tools) > 0:
+            return True
+        text = str(user_message or "").lower()
+        has_phrase = any(p in text for p in _TOOL_PHRASES)
+        has_word = any(w in text for w in _TOOL_WORDS)
+        return bool(has_phrase and has_word)
+    except Exception:
+        return False
+
+
+def _check_truncation(response_text, max_tokens) -> bool:
+    """Natural-stop truncation oracle (arXiv:2605.07686).
+
+    |y| < 0.95b => completed chain (PPV=99.0%). True means truncation suspected.
+    Logging note only — never a gate action.
+    """
+    try:
+        return len(response_text) >= 0.95 * max_tokens
+    except Exception:
+        return False
+
+
+def _truncation_suspected(kwargs: dict) -> bool:
+    """Check current and previous-turn response lengths against 0.95 * max_tokens."""
+    try:
+        if not isinstance(kwargs, dict):
+            return False
+        resp = kwargs.get("response_text")
+        if resp is None:
+            resp = kwargs.get("text")
+        max_tok = kwargs.get("max_tokens")
+        if resp is not None and max_tok is not None and _check_truncation(resp, max_tok):
+            return True
+        prev_resp = kwargs.get("prev_response_text")
+        prev_max = kwargs.get("prev_max_tokens")
+        if prev_resp is not None and prev_max is not None:
+            return _check_truncation(prev_resp, prev_max)
+        return False
+    except Exception:
+        return False
 
 
 def _build_hint(level: str, budget: Any, strategy: Any) -> str:
@@ -235,7 +292,11 @@ def on_pre_llm_call(
         strategy = result.get("strategy")
         inject = level in {"L0", "L1", "L2", "L3"}  # all levels now get hints
         hint = _build_hint(level, budget, strategy) if inject else ""
-        _append_jsonl({
+        tool_call_turn = _is_tool_call_turn(text, kwargs)
+        if tool_call_turn:
+            hint = _TOOL_COT_HINT
+            inject = True
+        rec: dict[str, Any] = {
             "ts": time.time(),
             "session_id": sid,
             "turn_id": turn_id,
@@ -249,7 +310,12 @@ def on_pre_llm_call(
             "model": str(model or ""),
             "iss_gain": ISS_GAIN,
             "error": None,
-        })
+            "tool_call_turn": tool_call_turn,
+        }
+        # Natural-stop truncation oracle (arXiv:2605.07686) — log only, not a gate.
+        if _truncation_suspected(kwargs):
+            rec["truncation_suspected"] = True
+        _append_jsonl(rec)
         if not inject:
             return {}
         return {"context": hint}

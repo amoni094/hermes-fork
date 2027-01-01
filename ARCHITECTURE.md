@@ -185,6 +185,8 @@ not enforced gates in the agent loop. Do NOT cite them as active enforcement:
 
 ## Runtime Scripts Reference
 
+The laptop cron governor publishes per-job suppression recommendations from battery, load and the daily run ledger. Set a non-negative `max_daily_runs` on a job to opt into the soft cap. Budget recommendations require current run counts and a scheduler that consumes the suppression file; the governor does not modify job definitions.
+
 ~/.hermes/scripts/:
   aimd_controller.py         - AIMD concurrency controller for parallel subagent dispatch
   consistency_scorer.py      - Calibrated LLM confidence via N=3 Condorcet; wired into metacognitive-harness

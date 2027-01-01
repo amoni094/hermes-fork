@@ -21,6 +21,7 @@ import importlib.util
 import json
 import logging
 import os
+import re
 import sys
 import time
 from pathlib import Path
@@ -37,6 +38,12 @@ MIN_TRACE_LEN = 200
 # Cooldown: don't check the same session more than once per 90 seconds
 _LAST_CHECK: dict[str, float] = {}
 _CHECK_COOLDOWN = 90
+
+# Transition markers for answer-oscillation counting (Wait/actually/reconsider/…).
+COMMITMENT_SIGNALS = re.compile(
+    r"\b(?:wait|actually|let me reconsider|on second thought|I was wrong|reconsider|hmm)\b",
+    re.IGNORECASE,
+)
 
 
 def _profile_root() -> Path:
@@ -104,6 +111,34 @@ def _extract_trace(kwargs: dict) -> str:
     return ""
 
 
+def _count_oscillations(trace: str) -> int:
+    """arXiv:2604.10739 Fig 5: oscillation count r=0.78 with negative flips, P@80R=71.5%"""
+    if not isinstance(trace, str) or not trace:
+        return 0
+    parts = COMMITMENT_SIGNALS.split(trace)
+    count = 0
+    for seg in parts[1:]:
+        if len(seg.strip()) >= 50:
+            count += 1
+    return int(count)
+
+
+def _fused_overthink_score(reversals, oscillations, certainty_score) -> float:
+    """arXiv:2604.10739 Table 4: fused signal r=0.82, P@80R=76.3%"""
+    try:
+        r = float(reversals or 0)
+        o = float(oscillations or 0)
+        c = float(certainty_score or 0.0)
+    except (TypeError, ValueError):
+        return 0.0
+    score = (
+        0.4 * min(r / 3.0, 1.0)
+        + 0.4 * min(o / 4.0, 1.0)
+        + 0.2 * max(0.0, 1.0 - c)
+    )
+    return max(0.0, min(1.0, float(score)))
+
+
 def on_post_llm_call(
     *,
     session_id: str = "",
@@ -158,12 +193,19 @@ def on_post_llm_call(
         except Exception:
             pass
 
+        reversals_i = int(reversals or 0)
+        oscillation_count = _count_oscillations(trace)
+        fused_score = _fused_overthink_score(reversals_i, oscillation_count, certainty_score)
+        overthinking = bool(overthinking) or oscillation_count >= 3 or fused_score >= 0.65
+
         payload = {
             "ts": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
             "session_id": sid,
             "turn_id": str(turn_id or ""),
             "overthinking_detected": bool(overthinking),
-            "reversals": int(reversals or 0),
+            "reversals": reversals_i,
+            "oscillation_count": int(oscillation_count),
+            "fused_overthink_score": float(fused_score),
             "has_commitment": bool(result.get("has_commitment", False)),
             "has_new_evidence": bool(result.get("has_new_evidence_after_commitment", False)),
             "recommendation": str(result.get("recommendation", "")),
@@ -175,8 +217,8 @@ def on_post_llm_call(
 
         if overthinking:
             logger.info(
-                "overthink-gate: OVERTHINKING detected (session=%s, reversals=%d)",
-                sid[:16] if sid else "?", reversals,
+                "overthink-gate: OVERTHINKING detected (session=%s, reversals=%d, oscillation_count=%d, fused_score=%.3f)",
+                sid[:16] if sid else "?", reversals_i, oscillation_count, fused_score,
             )
 
         # Always write cache (even nominal) so wrong-turn-gate can read it
